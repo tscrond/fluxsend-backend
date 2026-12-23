@@ -24,11 +24,17 @@ func TrustedProxyClientIP(trustedProxyCIDRs []string) func(http.Handler) http.Ha
 	}
 
 	direct := chimiddleware.ClientIPFromRemoteAddr
-	xff := chimiddleware.ClientIPFromXFF(canonicalTrustedProxyCIDRs...)
+	var xff func(http.Handler) http.Handler
+	if len(canonicalTrustedProxyCIDRs) > 0 {
+		xff = chimiddleware.ClientIPFromXFF(canonicalTrustedProxyCIDRs...)
+	}
 
 	return func(next http.Handler) http.Handler {
 		directNext := direct(next)
-		forwardedNext := direct(xff(next))
+		forwardedNext := directNext
+		if xff != nil {
+			forwardedNext = direct(xff(next))
+		}
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			peer, ok := parseRemoteIP(r.RemoteAddr)
