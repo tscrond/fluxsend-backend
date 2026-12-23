@@ -17,6 +17,7 @@ import (
 	"github.com/tscrond/fluxsend-backend/internal/logger"
 	mailnotify "github.com/tscrond/fluxsend-backend/internal/mailservice/notify"
 	mailtypes "github.com/tscrond/fluxsend-backend/internal/mailservice/types"
+	"github.com/tscrond/fluxsend-backend/internal/repo"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 	"github.com/tscrond/fluxsend-backend/pkg"
 	"golang.org/x/crypto/bcrypt"
@@ -89,6 +90,7 @@ type ShareService interface {
 type shareService struct {
 	log              *zap.SugaredLogger
 	queries          sqlc.Querier
+	repository       repo.Repository
 	storage          storagetypes.ObjectStorage
 	cloudFrontSigner *cdn.CloudFrontURLSigner
 	emailSender      mailtypes.EmailSender
@@ -100,6 +102,7 @@ type shareService struct {
 func NewShareService(
 	log *zap.SugaredLogger,
 	queries sqlc.Querier,
+	repository repo.Repository,
 	storage storagetypes.ObjectStorage,
 	cloudFrontSigner *cdn.CloudFrontURLSigner,
 	emailSender mailtypes.EmailSender,
@@ -111,6 +114,7 @@ func NewShareService(
 	return &shareService{
 		log:              log,
 		queries:          queries,
+		repository:       repository,
 		storage:          storage,
 		cloudFrontSigner: cloudFrontSigner,
 		emailSender:      emailSender,
@@ -142,8 +146,37 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 	results := make([]ShareResult, 0, len(objects))
 	filesForMail := make([]mailtypes.FileInfo, 0, len(objects))
 
+	if s.repository == nil {
+		return nil, "", fmt.Errorf("sharing requires repository transaction support")
+	}
+	tx, err := s.repository.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("beginning share transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repository.Queries().WithTx(tx)
+
+	if _, err := txq.LockUserForUpdate(ctx, ownerID); err != nil {
+		return nil, "", fmt.Errorf("locking share owner: %w", err)
+	}
+	quotaExceeded, err := txq.CheckShareQuotaIncoming(ctx, sqlc.CheckShareQuotaIncomingParams{
+		ID:        ownerID,
+		Requested: int64(len(objects)),
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("checking share quota: %w", err)
+	}
+	if quotaExceeded {
+		return nil, "", ErrShareQuotaExceeded
+	}
+
 	for _, objectName := range objects {
-		fileData, err := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
+		fileData, err := txq.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
 			OwnerID:  ownerID,
 			FileName: objectName,
 		})
@@ -160,7 +193,7 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 
 		var share sqlc.Share
 		if hashedPassword != "" {
-			share, err = s.queries.InsertShareWithPassword(ctx, sqlc.InsertShareWithPasswordParams{
+			share, err = txq.InsertShareWithPassword(ctx, sqlc.InsertShareWithPasswordParams{
 				SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 				SharedFor:    sql.NullString{Valid: true, String: forUser},
 				FileID:       sql.NullInt32{Valid: true, Int32: fileData.ID},
@@ -169,7 +202,7 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 				PasswordHash: sql.NullString{Valid: true, String: hashedPassword},
 			})
 		} else {
-			share, err = s.queries.InsertShare(ctx, sqlc.InsertShareParams{
+			share, err = txq.InsertShare(ctx, sqlc.InsertShareParams{
 				SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 				SharedFor:    sql.NullString{Valid: true, String: forUser},
 				FileID:       sql.NullInt32{Valid: true, Int32: fileData.ID},
@@ -196,6 +229,11 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 			DownloadURL: fmt.Sprintf("%s/share/%s", s.shareBaseURL(), share.SharingToken),
 		})
 	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, "", fmt.Errorf("committing share transaction: %w", err)
+	}
+	committed = true
 
 	if !sendEmail {
 		return results, "not_sent", nil
@@ -232,7 +270,7 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 	}
 	expiresAt := time.Now().Add(expiryDuration)
 
-	var share sqlc.Share
+	var hashedPassword string
 	if password != "" {
 		if len([]byte(password)) > maxPasswordBytes {
 			return nil, ErrPasswordTooLong
@@ -241,18 +279,51 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 		if err != nil {
 			return nil, fmt.Errorf("hashing password: %w", err)
 		}
-		share, err = s.queries.InsertPublicSharePasswordProtected(ctx, sqlc.InsertPublicSharePasswordProtectedParams{
+		hashedPassword = string(hashed)
+	}
+
+	if s.repository == nil {
+		return nil, fmt.Errorf("sharing requires repository transaction support")
+	}
+	tx, err := s.repository.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("beginning quick share transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repository.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, ownerID); err != nil {
+		return nil, fmt.Errorf("locking share owner: %w", err)
+	}
+	quotaExceeded, err := txq.CheckShareQuotaIncoming(ctx, sqlc.CheckShareQuotaIncomingParams{
+		ID:        ownerID,
+		Requested: 1,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("checking share quota: %w", err)
+	}
+	if quotaExceeded {
+		return nil, ErrShareQuotaExceeded
+	}
+
+	var share sqlc.Share
+	if hashedPassword != "" {
+		share, err = txq.InsertPublicSharePasswordProtected(ctx, sqlc.InsertPublicSharePasswordProtectedParams{
 			SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 			FileID:       sql.NullInt32{Valid: true, Int32: fileData.ID},
 			ExpiresAt:    expiresAt,
 			SharingToken: token,
-			PasswordHash: sql.NullString{Valid: true, String: string(hashed)},
+			PasswordHash: sql.NullString{Valid: true, String: hashedPassword},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("inserting password-protected public share: %w", err)
 		}
 	} else {
-		share, err = s.queries.InsertPublicShare(ctx, sqlc.InsertPublicShareParams{
+		share, err = txq.InsertPublicShare(ctx, sqlc.InsertPublicShareParams{
 			SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 			FileID:       sql.NullInt32{Valid: true, Int32: fileData.ID},
 			ExpiresAt:    expiresAt,
@@ -262,6 +333,10 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 			return nil, fmt.Errorf("inserting public share: %w", err)
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("committing quick share transaction: %w", err)
+	}
+	committed = true
 
 	return &QuickShareResult{
 		SharingToken: share.SharingToken,

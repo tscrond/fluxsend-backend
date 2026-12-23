@@ -92,6 +92,20 @@ SELECT
 FROM plans p
 WHERE p.id = $2;
 
+-- name: CheckShareQuotaIncoming :one
+SELECT
+    (
+        (
+            SELECT COUNT(*)
+            FROM shares
+            WHERE shared_by = u.user_email
+              AND created_at >= NOW() - INTERVAL '1 day'
+        ) + sqlc.arg(requested)::BIGINT
+    ) > p.max_shares_per_day AS shares_exceeded
+FROM users u
+JOIN plans p ON p.id = u.plan_id
+WHERE u.id = $1;
+
 -- name: GetUserStats :one
 WITH file_usage AS (
     SELECT

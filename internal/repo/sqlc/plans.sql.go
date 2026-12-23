@@ -37,6 +37,33 @@ func (q *Queries) CheckShareQuota(ctx context.Context, arg CheckShareQuotaParams
 	return shares_exceeded, err
 }
 
+const checkShareQuotaIncoming = `-- name: CheckShareQuotaIncoming :one
+SELECT
+    (
+        (
+            SELECT COUNT(*)
+            FROM shares
+            WHERE shared_by = u.user_email
+              AND created_at >= NOW() - INTERVAL '1 day'
+        ) + $2::BIGINT
+    ) > p.max_shares_per_day AS shares_exceeded
+FROM users u
+JOIN plans p ON p.id = u.plan_id
+WHERE u.id = $1
+`
+
+type CheckShareQuotaIncomingParams struct {
+	ID        uuid.UUID `json:"id"`
+	Requested int64     `json:"requested"`
+}
+
+func (q *Queries) CheckShareQuotaIncoming(ctx context.Context, arg CheckShareQuotaIncomingParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, checkShareQuotaIncoming, arg.ID, arg.Requested)
+	var shares_exceeded bool
+	err := row.Scan(&shares_exceeded)
+	return shares_exceeded, err
+}
+
 const checkUploadQuota = `-- name: CheckUploadQuota :one
 WITH usage AS (
     SELECT
