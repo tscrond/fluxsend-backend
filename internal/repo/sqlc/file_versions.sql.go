@@ -163,6 +163,33 @@ func (q *Queries) GetPersonalFileVersion(ctx context.Context, arg GetPersonalFil
 	return i, err
 }
 
+const getPersonalFileVersionByID = `-- name: GetPersonalFileVersionByID :one
+SELECT id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current FROM file_versions
+WHERE id = $1
+  AND personal_file_id IS NOT NULL
+`
+
+func (q *Queries) GetPersonalFileVersionByID(ctx context.Context, id uuid.UUID) (FileVersion, error) {
+	row := q.db.QueryRowContext(ctx, getPersonalFileVersionByID, id)
+	var i FileVersion
+	err := row.Scan(
+		&i.ID,
+		&i.PersonalFileID,
+		&i.WorkspaceFileID,
+		&i.VersionNumber,
+		&i.StorageKey,
+		&i.Size,
+		&i.MimeType,
+		&i.Checksum,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.SourceVersionID,
+		&i.Comment,
+		&i.IsCurrent,
+	)
+	return i, err
+}
+
 const getWorkspaceFileVersion = `-- name: GetWorkspaceFileVersion :one
 SELECT id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current FROM file_versions
 WHERE workspace_file_id = $1
@@ -176,6 +203,33 @@ type GetWorkspaceFileVersionParams struct {
 
 func (q *Queries) GetWorkspaceFileVersion(ctx context.Context, arg GetWorkspaceFileVersionParams) (FileVersion, error) {
 	row := q.db.QueryRowContext(ctx, getWorkspaceFileVersion, arg.WorkspaceFileID, arg.ID)
+	var i FileVersion
+	err := row.Scan(
+		&i.ID,
+		&i.PersonalFileID,
+		&i.WorkspaceFileID,
+		&i.VersionNumber,
+		&i.StorageKey,
+		&i.Size,
+		&i.MimeType,
+		&i.Checksum,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.SourceVersionID,
+		&i.Comment,
+		&i.IsCurrent,
+	)
+	return i, err
+}
+
+const getWorkspaceFileVersionByID = `-- name: GetWorkspaceFileVersionByID :one
+SELECT id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current FROM file_versions
+WHERE id = $1
+  AND workspace_file_id IS NOT NULL
+`
+
+func (q *Queries) GetWorkspaceFileVersionByID(ctx context.Context, id uuid.UUID) (FileVersion, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceFileVersionByID, id)
 	var i FileVersion
 	err := row.Scan(
 		&i.ID,

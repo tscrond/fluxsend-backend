@@ -28,6 +28,7 @@ type Querier interface {
 	ClearCurrentPersonalFileVersion(ctx context.Context, personalFileID sql.NullInt32) error
 	ClearCurrentWorkspaceFileVersion(ctx context.Context, workspaceFileID uuid.NullUUID) error
 	CompleteFileUpload(ctx context.Context, arg CompleteFileUploadParams) (uuid.UUID, error)
+	CompleteFileUploadWithVersion(ctx context.Context, arg CompleteFileUploadWithVersionParams) (uuid.UUID, error)
 	ConsumeActiveEmailVerificationChallengesByUserAndPurpose(ctx context.Context, arg ConsumeActiveEmailVerificationChallengesByUserAndPurposeParams) error
 	ConsumeAuthRateLimitAttempt(ctx context.Context, arg ConsumeAuthRateLimitAttemptParams) (AuthRateLimit, error)
 	ConsumeEmailVerificationChallenge(ctx context.Context, id uuid.UUID) (EmailVerificationChallenge, error)
@@ -99,6 +100,7 @@ type Querier interface {
 	GetNoteForFileById(ctx context.Context, arg GetNoteForFileByIdParams) (Note, error)
 	GetPasswordCredentialsByUserId(ctx context.Context, userID uuid.UUID) (PasswordCredential, error)
 	GetPersonalFileVersion(ctx context.Context, arg GetPersonalFileVersionParams) (FileVersion, error)
+	GetPersonalFileVersionByID(ctx context.Context, id uuid.UUID) (FileVersion, error)
 	GetPlanByID(ctx context.Context, id uuid.UUID) (Plan, error)
 	GetPlanByName(ctx context.Context, name string) (Plan, error)
 	GetPlanFeatures(ctx context.Context, planID uuid.UUID) ([]PlanFeature, error)
@@ -125,6 +127,7 @@ type Querier interface {
 	GetWorkspaceFileById(ctx context.Context, arg GetWorkspaceFileByIdParams) (WorkspaceFile, error)
 	GetWorkspaceFileByName(ctx context.Context, arg GetWorkspaceFileByNameParams) (GetWorkspaceFileByNameRow, error)
 	GetWorkspaceFileVersion(ctx context.Context, arg GetWorkspaceFileVersionParams) (FileVersion, error)
+	GetWorkspaceFileVersionByID(ctx context.Context, id uuid.UUID) (FileVersion, error)
 	GetWorkspaceFiles(ctx context.Context, workspaceID uuid.UUID) ([]WorkspaceFile, error)
 	GetWorkspaceFilesAtPathWithUploaders(ctx context.Context, arg GetWorkspaceFilesAtPathWithUploadersParams) ([]GetWorkspaceFilesAtPathWithUploadersRow, error)
 	GetWorkspaceFilesByPath(ctx context.Context, arg GetWorkspaceFilesByPathParams) ([]WorkspaceFile, error)

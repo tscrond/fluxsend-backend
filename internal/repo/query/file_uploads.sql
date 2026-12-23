@@ -17,6 +17,17 @@ WHERE id = $1
   AND status = 'uploading'
 RETURNING id;
 
+-- name: CompleteFileUploadWithVersion :one
+UPDATE file_uploads
+SET
+  status = 'completed',
+  uploaded_size = $2,
+  result_version_id = $3,
+  updated_at = now()
+WHERE id = $1
+  AND status = 'uploading'
+RETURNING id;
+
 -- name: CreateFileUpload :one
 INSERT INTO file_uploads
 (

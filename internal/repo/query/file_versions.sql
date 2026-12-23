@@ -43,10 +43,20 @@ SELECT * FROM file_versions
 WHERE personal_file_id = $1
   AND id = $2;
 
+-- name: GetPersonalFileVersionByID :one
+SELECT * FROM file_versions
+WHERE id = $1
+  AND personal_file_id IS NOT NULL;
+
 -- name: GetWorkspaceFileVersion :one
 SELECT * FROM file_versions
 WHERE workspace_file_id = $1
   AND id = $2;
+
+-- name: GetWorkspaceFileVersionByID :one
+SELECT * FROM file_versions
+WHERE id = $1
+  AND workspace_file_id IS NOT NULL;
 
 -- name: ListPersonalFileVersions :many
 SELECT

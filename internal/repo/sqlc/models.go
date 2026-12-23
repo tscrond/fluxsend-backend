@@ -94,6 +94,7 @@ type FileUpload struct {
 	UpdatedAt       time.Time      `json:"updated_at"`
 	WorkspaceID     uuid.NullUUID  `json:"workspace_id"`
 	Path            string         `json:"path"`
+	ResultVersionID uuid.NullUUID  `json:"result_version_id"`
 }
 
 type FileUploadPart struct {

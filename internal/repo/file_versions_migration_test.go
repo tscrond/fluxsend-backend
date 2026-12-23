@@ -413,6 +413,19 @@ func TestFileVersionsMigration_BackfillAndInvariants(t *testing.T) {
 	require.Equal(t, int64(101), appendedVersion.size)
 	require.True(t, appendedVersion.isCurrent)
 
+	require.NoError(t, m.Steps(1))
+	var resultVersionColumn sql.NullString
+	err = db.QueryRow(
+		`SELECT column_name
+		 FROM information_schema.columns
+		 WHERE table_schema = current_schema()
+		   AND table_name = 'file_uploads'
+		   AND column_name = 'result_version_id'`,
+	).Scan(&resultVersionColumn)
+	require.NoError(t, err)
+	require.True(t, resultVersionColumn.Valid)
+
+	require.NoError(t, m.Steps(-1))
 	require.NoError(t, m.Steps(-1))
 	var versionTable sql.NullString
 	err = db.QueryRow(`SELECT to_regclass('file_versions')`).Scan(&versionTable)

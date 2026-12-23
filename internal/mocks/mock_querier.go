@@ -267,6 +267,21 @@ func (mr *MockQuerierMockRecorder) CompleteFileUpload(ctx, arg any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteFileUpload", reflect.TypeOf((*MockQuerier)(nil).CompleteFileUpload), ctx, arg)
 }
 
+// CompleteFileUploadWithVersion mocks base method.
+func (m *MockQuerier) CompleteFileUploadWithVersion(ctx context.Context, arg sqlc.CompleteFileUploadWithVersionParams) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CompleteFileUploadWithVersion", ctx, arg)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CompleteFileUploadWithVersion indicates an expected call of CompleteFileUploadWithVersion.
+func (mr *MockQuerierMockRecorder) CompleteFileUploadWithVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteFileUploadWithVersion", reflect.TypeOf((*MockQuerier)(nil).CompleteFileUploadWithVersion), ctx, arg)
+}
+
 // ConsumeActiveEmailVerificationChallengesByUserAndPurpose mocks base method.
 func (m *MockQuerier) ConsumeActiveEmailVerificationChallengesByUserAndPurpose(ctx context.Context, arg sqlc.ConsumeActiveEmailVerificationChallengesByUserAndPurposeParams) error {
 	m.ctrl.T.Helper()
@@ -1242,6 +1257,21 @@ func (mr *MockQuerierMockRecorder) GetPersonalFileVersion(ctx, arg any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetPersonalFileVersion), ctx, arg)
 }
 
+// GetPersonalFileVersionByID mocks base method.
+func (m *MockQuerier) GetPersonalFileVersionByID(ctx context.Context, id uuid.UUID) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPersonalFileVersionByID", ctx, id)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPersonalFileVersionByID indicates an expected call of GetPersonalFileVersionByID.
+func (mr *MockQuerierMockRecorder) GetPersonalFileVersionByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPersonalFileVersionByID", reflect.TypeOf((*MockQuerier)(nil).GetPersonalFileVersionByID), ctx, id)
+}
+
 // GetPlanByID mocks base method.
 func (m *MockQuerier) GetPlanByID(ctx context.Context, id uuid.UUID) (sqlc.Plan, error) {
 	m.ctrl.T.Helper()
@@ -1630,6 +1660,21 @@ func (m *MockQuerier) GetWorkspaceFileVersion(ctx context.Context, arg sqlc.GetW
 func (mr *MockQuerierMockRecorder) GetWorkspaceFileVersion(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceFileVersion), ctx, arg)
+}
+
+// GetWorkspaceFileVersionByID mocks base method.
+func (m *MockQuerier) GetWorkspaceFileVersionByID(ctx context.Context, id uuid.UUID) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceFileVersionByID", ctx, id)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceFileVersionByID indicates an expected call of GetWorkspaceFileVersionByID.
+func (mr *MockQuerierMockRecorder) GetWorkspaceFileVersionByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceFileVersionByID", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceFileVersionByID), ctx, id)
 }
 
 // GetWorkspaceFiles mocks base method.

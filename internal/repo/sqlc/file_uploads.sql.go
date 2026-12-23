@@ -21,7 +21,7 @@ SET
   updated_at = now()
 WHERE id = $1
   AND status = 'uploading'
-RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path
+RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id
 `
 
 func (q *Queries) AbortFileUpload(ctx context.Context, id uuid.UUID) (FileUpload, error) {
@@ -42,6 +42,7 @@ func (q *Queries) AbortFileUpload(ctx context.Context, id uuid.UUID) (FileUpload
 		&i.UpdatedAt,
 		&i.WorkspaceID,
 		&i.Path,
+		&i.ResultVersionID,
 	)
 	return i, err
 }
@@ -69,6 +70,31 @@ func (q *Queries) CompleteFileUpload(ctx context.Context, arg CompleteFileUpload
 	return id, err
 }
 
+const completeFileUploadWithVersion = `-- name: CompleteFileUploadWithVersion :one
+UPDATE file_uploads
+SET
+  status = 'completed',
+  uploaded_size = $2,
+  result_version_id = $3,
+  updated_at = now()
+WHERE id = $1
+  AND status = 'uploading'
+RETURNING id
+`
+
+type CompleteFileUploadWithVersionParams struct {
+	ID              uuid.UUID     `json:"id"`
+	UploadedSize    int64         `json:"uploaded_size"`
+	ResultVersionID uuid.NullUUID `json:"result_version_id"`
+}
+
+func (q *Queries) CompleteFileUploadWithVersion(ctx context.Context, arg CompleteFileUploadWithVersionParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, completeFileUploadWithVersion, arg.ID, arg.UploadedSize, arg.ResultVersionID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createFileUpload = `-- name: CreateFileUpload :one
 INSERT INTO file_uploads
 (
@@ -84,7 +110,7 @@ INSERT INTO file_uploads
   status
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path
+RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id
 `
 
 type CreateFileUploadParams struct {
@@ -129,6 +155,7 @@ func (q *Queries) CreateFileUpload(ctx context.Context, arg CreateFileUploadPara
 		&i.UpdatedAt,
 		&i.WorkspaceID,
 		&i.Path,
+		&i.ResultVersionID,
 	)
 	return i, err
 }
@@ -149,7 +176,7 @@ SET
   status = 'failed',
   updated_at = now()
 WHERE id = $1
-RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path
+RETURNING id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id
 `
 
 func (q *Queries) FailFileUpload(ctx context.Context, id uuid.UUID) (FileUpload, error) {
@@ -170,12 +197,13 @@ func (q *Queries) FailFileUpload(ctx context.Context, id uuid.UUID) (FileUpload,
 		&i.UpdatedAt,
 		&i.WorkspaceID,
 		&i.Path,
+		&i.ResultVersionID,
 	)
 	return i, err
 }
 
 const getFileUploadById = `-- name: GetFileUploadById :one
-SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path FROM file_uploads
+SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id FROM file_uploads
 WHERE id = $1
 ORDER BY id
 LIMIT 1
@@ -199,6 +227,7 @@ func (q *Queries) GetFileUploadById(ctx context.Context, id uuid.UUID) (FileUplo
 		&i.UpdatedAt,
 		&i.WorkspaceID,
 		&i.Path,
+		&i.ResultVersionID,
 	)
 	return i, err
 }
@@ -240,7 +269,7 @@ func (q *Queries) ListFileUploadPartsByUploadID(ctx context.Context, uploadID uu
 }
 
 const listStaleFileUploads = `-- name: ListStaleFileUploads :many
-SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path FROM file_uploads
+SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id FROM file_uploads
 WHERE status = 'uploading'
   AND updated_at < $1
 ORDER BY updated_at
@@ -276,6 +305,7 @@ func (q *Queries) ListStaleFileUploads(ctx context.Context, arg ListStaleFileUpl
 			&i.UpdatedAt,
 			&i.WorkspaceID,
 			&i.Path,
+			&i.ResultVersionID,
 		); err != nil {
 			return nil, err
 		}
