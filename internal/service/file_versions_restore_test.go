@@ -63,8 +63,8 @@ func TestFileVersionService_RestorePersonalVersion(t *testing.T) {
 	mock.ExpectQuery("GetCurrentPersonalFileVersion").
 		WillReturnRows(fileVersionSQLRows(currentID, 42, 2, currentID.String(), 12, "current-checksum", true, now))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, false, false, int64(12), int64(10), int64(22)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(12), int64(10), int64(22), int64(1000)))
 	mock.ExpectQuery("GetLatestPersonalFileVersionNumber").
 		WillReturnRows(sqlmock.NewRows([]string{"latest"}).AddRow(int32(2)))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE file_versions\nSET is_current = false\nWHERE personal_file_id = $1\n  AND is_current")).

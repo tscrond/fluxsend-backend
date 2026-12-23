@@ -98,6 +98,10 @@ func (s *CoreHandlers) uploadInitHandler(w http.ResponseWriter, r *http.Request)
 	}
 	// enforce plan limits on uploads
 	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), userUUID, authUserWithPlan.UserPlan, fileName, req.Size); err != nil {
+		if writeStorageQuotaResponse(w, err) {
+			s.metrics.RecordUploadSession("private", "failed")
+			return
+		}
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			s.metrics.RecordUploadSession("private", "failed")
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
@@ -390,6 +394,9 @@ func (s *CoreHandlers) uploadHandler(w http.ResponseWriter, r *http.Request) {
 		fileName = folder + "/" + header.Filename
 	}
 	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), uuid.MustParse(userUUID), userPlan, fileName, header.Size); err != nil {
+		if writeStorageQuotaResponse(w, err) {
+			return
+		}
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {

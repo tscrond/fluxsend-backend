@@ -54,7 +54,9 @@ usage AS (
     WHERE workspace_id = $1
 ),
 storage_usage AS (
-    SELECT COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
     FROM file_versions fv
     JOIN workspace_files wf ON wf.id = fv.workspace_file_id
     WHERE wf.workspace_id = $1
@@ -76,7 +78,11 @@ SELECT
     (su.total_bytes + $3::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
     (u.folder_count + $4::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
     (m.member_count + $5::BIGINT > pl.max_users_workspace)              AS users_exceeded,
-    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
+    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded,
+    su.total_bytes,
+    su.current_bytes,
+    (su.total_bytes - su.current_bytes)::BIGINT AS history_bytes,
+    pl.max_total_storage_bytes_workspace
 FROM usage u, storage_usage su, plan pl, members m, api_keys a
 `
 
@@ -89,11 +95,15 @@ type CheckWorkspaceResourceQuotaParams struct {
 }
 
 type CheckWorkspaceResourceQuotaRow struct {
-	FilesExceeded   bool `json:"files_exceeded"`
-	StorageExceeded bool `json:"storage_exceeded"`
-	FoldersExceeded bool `json:"folders_exceeded"`
-	UsersExceeded   bool `json:"users_exceeded"`
-	ApiKeysExceeded bool `json:"api_keys_exceeded"`
+	FilesExceeded                 bool  `json:"files_exceeded"`
+	StorageExceeded               bool  `json:"storage_exceeded"`
+	FoldersExceeded               bool  `json:"folders_exceeded"`
+	UsersExceeded                 bool  `json:"users_exceeded"`
+	ApiKeysExceeded               bool  `json:"api_keys_exceeded"`
+	TotalBytes                    int64 `json:"total_bytes"`
+	CurrentBytes                  int64 `json:"current_bytes"`
+	HistoryBytes                  int64 `json:"history_bytes"`
+	MaxTotalStorageBytesWorkspace int64 `json:"max_total_storage_bytes_workspace"`
 }
 
 func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWorkspaceResourceQuotaParams) (CheckWorkspaceResourceQuotaRow, error) {
@@ -111,6 +121,10 @@ func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWork
 		&i.FoldersExceeded,
 		&i.UsersExceeded,
 		&i.ApiKeysExceeded,
+		&i.TotalBytes,
+		&i.CurrentBytes,
+		&i.HistoryBytes,
+		&i.MaxTotalStorageBytesWorkspace,
 	)
 	return i, err
 }

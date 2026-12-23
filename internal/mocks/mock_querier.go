@@ -1257,6 +1257,36 @@ func (mr *MockQuerierMockRecorder) GetNoteForFileById(ctx, arg any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNoteForFileById", reflect.TypeOf((*MockQuerier)(nil).GetNoteForFileById), ctx, arg)
 }
 
+// GetOldestRemovablePersonalFileVersion mocks base method.
+func (m *MockQuerier) GetOldestRemovablePersonalFileVersion(ctx context.Context, arg sqlc.GetOldestRemovablePersonalFileVersionParams) (sqlc.GetOldestRemovablePersonalFileVersionRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOldestRemovablePersonalFileVersion", ctx, arg)
+	ret0, _ := ret[0].(sqlc.GetOldestRemovablePersonalFileVersionRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOldestRemovablePersonalFileVersion indicates an expected call of GetOldestRemovablePersonalFileVersion.
+func (mr *MockQuerierMockRecorder) GetOldestRemovablePersonalFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOldestRemovablePersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetOldestRemovablePersonalFileVersion), ctx, arg)
+}
+
+// GetOldestRemovableWorkspaceFileVersion mocks base method.
+func (m *MockQuerier) GetOldestRemovableWorkspaceFileVersion(ctx context.Context, arg sqlc.GetOldestRemovableWorkspaceFileVersionParams) (sqlc.GetOldestRemovableWorkspaceFileVersionRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOldestRemovableWorkspaceFileVersion", ctx, arg)
+	ret0, _ := ret[0].(sqlc.GetOldestRemovableWorkspaceFileVersionRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOldestRemovableWorkspaceFileVersion indicates an expected call of GetOldestRemovableWorkspaceFileVersion.
+func (mr *MockQuerierMockRecorder) GetOldestRemovableWorkspaceFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOldestRemovableWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetOldestRemovableWorkspaceFileVersion), ctx, arg)
+}
+
 // GetPasswordCredentialsByUserId mocks base method.
 func (m *MockQuerier) GetPasswordCredentialsByUserId(ctx context.Context, userID uuid.UUID) (sqlc.PasswordCredential, error) {
 	m.ctrl.T.Helper()

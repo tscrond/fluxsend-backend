@@ -472,7 +472,7 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota check failure")
 		return nil, err
 	}
-	if err := workspaceFileQuotaError(quota); err != nil {
+	if err := workspaceUploadQuotaError(ctx, txq, workspaceId, quota, uploadedSize, nil); err != nil {
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota exceeded")
 		return nil, err
 	}
@@ -905,7 +905,7 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			cleanupObject("quota check failure")
 			return nil, err
 		}
-		if err := workspaceFileQuotaError(quota); err != nil {
+		if err := workspaceUploadQuotaError(ctx, txq, workspaceId, quota, putResult.Size, nil); err != nil {
 			cleanupObject("quota exceeded")
 			return nil, err
 		}
@@ -937,16 +937,6 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 	}
 
 	return results, nil
-}
-
-func workspaceFileQuotaError(quota sqlc.CheckWorkspaceResourceQuotaRow) error {
-	switch {
-	case quota.FilesExceeded:
-		return ErrWorkspaceFileQuotaExceeded
-	case quota.StorageExceeded:
-		return ErrWorkspaceStorageQuotaExceeded
-	}
-	return nil
 }
 
 func (w *workspaceFileService) CreateWorkspaceFolder(ctx context.Context, workspaceId uuid.UUID, creatorID uuid.UUID, folderName, parentPath string) (*WorkspaceFolderResult, error) {

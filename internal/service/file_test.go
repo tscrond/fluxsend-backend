@@ -315,8 +315,8 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(8), "docs/report.pdf").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, false, false, int64(0), int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("LockFileByOwnerAndName|FROM files").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at\n")).
@@ -377,8 +377,8 @@ func TestFileService_CompleteUpload_RejectsQuotaAtCompletion(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(4), "report.pdf").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(true, false, false, int64(0), int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(true, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("UPDATE file_uploads").
 		WillReturnError(errors.New("cleanup marker"))
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping.String(), "fluxsend-internal-123").Return(nil)
@@ -414,8 +414,10 @@ func TestFileService_Upload_RejectsQuota(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(5), "doc.txt").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, true, false, int64(0), int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, true, false, int64(0), int64(0), int64(0), int64(100)))
+	mock.ExpectQuery("GetOldestRemovablePersonalFileVersion").
+		WillReturnError(sql.ErrNoRows)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping, "fluxsend-internal-123").Return(nil)
 	mock.ExpectRollback()
 
@@ -453,8 +455,8 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(5), "doc.txt").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, false, false, int64(0), int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("LockFileByOwnerAndName").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files")).
@@ -516,8 +518,8 @@ func TestFileService_Upload_AppendsVersionForExistingFile(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(5), "doc.txt").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, false, false, int64(5), int64(0), int64(5)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(5), int64(0), int64(5), int64(1000)))
 	mock.ExpectQuery("LockFileByOwnerAndName").
 		WillReturnRows(fileSQLRows(file))
 	mock.ExpectQuery("GetCurrentPersonalFileVersion").

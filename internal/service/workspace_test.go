@@ -357,8 +357,8 @@ func TestWorkspaceService_AcceptWorkspaceInvite_HappyPath(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(0), int64(0), int64(0), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
-			AddRow(false, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded", "total_bytes", "current_bytes", "history_bytes", "max_total_storage_bytes_workspace"}).
+			AddRow(false, false, false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("CreateWorkspaceMember").
 		WithArgs(wsID, userID, "editor").
 		WillReturnRows(sqlmock.NewRows([]string{"workspace_id", "user_id", "role", "joined_at"}).
@@ -405,8 +405,8 @@ func TestWorkspaceService_AcceptWorkspaceInvite_RejectsMemberQuota(t *testing.T)
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(0), int64(0), int64(0), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
-			AddRow(false, false, false, true, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded", "total_bytes", "current_bytes", "history_bytes", "max_total_storage_bytes_workspace"}).
+			AddRow(false, false, false, true, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectRollback()
 
 	err = svc.AcceptWorkspaceInvite(context.Background(), tok, userID, email)

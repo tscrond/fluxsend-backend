@@ -79,6 +79,25 @@ WHERE fv.personal_file_id = $1
 ORDER BY fv.version_number DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: GetOldestRemovablePersonalFileVersion :one
+SELECT
+  fv.id AS version_id,
+  fv.personal_file_id,
+  f.file_name,
+  fv.version_number,
+  fv.size,
+  fv.created_at
+FROM file_versions fv
+JOIN files f ON f.id = fv.personal_file_id
+WHERE f.owner_id = $1
+  AND NOT fv.is_current
+  AND (
+    NOT sqlc.arg(exclude_version_id)::BOOLEAN
+    OR fv.id <> sqlc.arg(excluded_version_id)
+  )
+ORDER BY fv.created_at, fv.version_number, fv.id
+LIMIT 1;
+
 -- name: ListWorkspaceFileVersions :many
 SELECT
   fv.*,
@@ -89,6 +108,25 @@ WHERE fv.workspace_file_id = $1
   AND (sqlc.arg(before_version_number)::INTEGER = 0 OR fv.version_number < sqlc.arg(before_version_number))
 ORDER BY fv.version_number DESC
 LIMIT sqlc.arg(row_limit);
+
+-- name: GetOldestRemovableWorkspaceFileVersion :one
+SELECT
+  fv.id AS version_id,
+  fv.workspace_file_id,
+  wf.file_name,
+  fv.version_number,
+  fv.size,
+  fv.created_at
+FROM file_versions fv
+JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+WHERE wf.workspace_id = $1
+  AND NOT fv.is_current
+  AND (
+    NOT sqlc.arg(exclude_version_id)::BOOLEAN
+    OR fv.id <> sqlc.arg(excluded_version_id)
+  )
+ORDER BY fv.created_at, fv.version_number, fv.id
+LIMIT 1;
 
 -- name: DeletePersonalFileVersion :execrows
 DELETE FROM file_versions

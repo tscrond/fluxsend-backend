@@ -140,7 +140,8 @@ SELECT
     ) > p.max_files_sent_per_day AS daily_exceeded,
     s.current_bytes,
     (s.total_bytes - s.current_bytes)::BIGINT AS history_bytes,
-    s.total_bytes
+    s.total_bytes,
+    p.max_total_storage_bytes
 FROM users usr
 JOIN plans p ON p.id = usr.plan_id
 JOIN usage u ON true
@@ -156,12 +157,13 @@ type CheckUploadQuotaIncomingParams struct {
 }
 
 type CheckUploadQuotaIncomingRow struct {
-	FilesExceeded   bool  `json:"files_exceeded"`
-	StorageExceeded bool  `json:"storage_exceeded"`
-	DailyExceeded   bool  `json:"daily_exceeded"`
-	CurrentBytes    int64 `json:"current_bytes"`
-	HistoryBytes    int64 `json:"history_bytes"`
-	TotalBytes      int64 `json:"total_bytes"`
+	FilesExceeded        bool  `json:"files_exceeded"`
+	StorageExceeded      bool  `json:"storage_exceeded"`
+	DailyExceeded        bool  `json:"daily_exceeded"`
+	CurrentBytes         int64 `json:"current_bytes"`
+	HistoryBytes         int64 `json:"history_bytes"`
+	TotalBytes           int64 `json:"total_bytes"`
+	MaxTotalStorageBytes int64 `json:"max_total_storage_bytes"`
 }
 
 func (q *Queries) CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQuotaIncomingParams) (CheckUploadQuotaIncomingRow, error) {
@@ -174,6 +176,7 @@ func (q *Queries) CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQ
 		&i.CurrentBytes,
 		&i.HistoryBytes,
 		&i.TotalBytes,
+		&i.MaxTotalStorageBytes,
 	)
 	return i, err
 }

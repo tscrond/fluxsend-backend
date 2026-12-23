@@ -236,8 +236,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_RejectsQuotaAndCleansObject(t
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
-			AddRow(true, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded", "total_bytes", "current_bytes", "history_bytes", "max_total_storage_bytes_workspace"}).
+			AddRow(true, false, false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), "ws-bucket").
 		DoAndReturn(func(_ context.Context, key, _ string) error {
 			assert.Equal(t, objectKey, key)
@@ -286,8 +286,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *t
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
-			AddRow(false, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded", "total_bytes", "current_bytes", "history_bytes", "max_total_storage_bytes_workspace"}).
+			AddRow(false, false, false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO workspace_files")).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "workspace_id", "uploaded_by", "file_name", "file_type", "size", "md5_checksum", "path", "created_at",
@@ -356,8 +356,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_AppendsVersionToExistingFile(
 		}))
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(0), int64(5), int64(0), int64(0)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
-			AddRow(false, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded", "total_bytes", "current_bytes", "history_bytes", "max_total_storage_bytes_workspace"}).
+			AddRow(false, false, false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("GetCurrentWorkspaceFileVersion").
 		WillReturnRows(workspaceFileVersionRows(uuid.New(), fileID, 1, wsID.String()+"/old", 4, "old-md5", true, now))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE file_versions\nSET is_current = false\nWHERE workspace_file_id = $1\n  AND is_current")).
