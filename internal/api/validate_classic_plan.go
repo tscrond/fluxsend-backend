@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 
@@ -56,24 +55,28 @@ func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID u
 	return nil, nil
 }
 
-func (s *CoreHandlers) validateClassicSharePlan(ctx context.Context, sharedByEmail string, userPlan userdata.UserPlan) (exceedInfo map[string]any, err error) {
+func shareLimitExceededInfo(userPlan userdata.UserPlan) map[string]any {
+	return map[string]any{
+		"msg":                "You have reached the maximum number of daily shares for your plan",
+		"max_shares_per_day": userPlan.MaxSharesPerDay,
+	}
+}
+
+func (s *CoreHandlers) validateClassicSharePlan(ctx context.Context, ownerID uuid.UUID, userPlan userdata.UserPlan, requested int64) (exceedInfo map[string]any, err error) {
 	log := logger.FromContext(ctx)
-	sharesExceeded, err := s.repository.Queries().CheckShareQuota(ctx, sqlc.CheckShareQuotaParams{
-		SharedBy: sql.NullString{String: sharedByEmail, Valid: true},
-		ID:       uuid.MustParse(userPlan.PlanID),
+	sharesExceeded, err := s.repository.Queries().CheckShareQuotaIncoming(ctx, sqlc.CheckShareQuotaIncomingParams{
+		ID:        ownerID,
+		Requested: requested,
 	})
 	if err != nil {
-		log.Errorw("DB error checking share quota", "user", sharedByEmail, "plan", userPlan.PlanName, "error", err)
+		log.Errorw("DB error checking share quota", "user", ownerID, "plan", userPlan.PlanName, "error", err)
 		return nil, err
 	}
 
 	if sharesExceeded {
 		s.recordQuotaRejection(ErrDailyShareLimitExceeded)
-		log.Warnw("plan limit exceeded: max_shares_per_day", "user", sharedByEmail, "plan", userPlan.PlanName, "limit", userPlan.MaxSharesPerDay)
-		return map[string]any{
-			"msg":                "You have reached the maximum number of daily shares for your plan",
-			"max_shares_per_day": userPlan.MaxSharesPerDay,
-		}, ErrDailyShareLimitExceeded
+		log.Warnw("plan limit exceeded: max_shares_per_day", "user", ownerID, "plan", userPlan.PlanName, "limit", userPlan.MaxSharesPerDay)
+		return shareLimitExceededInfo(userPlan), ErrDailyShareLimitExceeded
 	}
 	return nil, nil
 }

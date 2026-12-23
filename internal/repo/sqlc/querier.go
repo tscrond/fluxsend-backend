@@ -19,6 +19,7 @@ type Querier interface {
 	BlockUntil(ctx context.Context, arg BlockUntilParams) (AuthRateLimit, error)
 	CheckPrivateAPIKeyQuota(ctx context.Context, userID uuid.UUID) (bool, error)
 	CheckShareQuota(ctx context.Context, arg CheckShareQuotaParams) (bool, error)
+	CheckShareQuotaIncoming(ctx context.Context, arg CheckShareQuotaIncomingParams) (bool, error)
 	CheckUploadQuota(ctx context.Context, arg CheckUploadQuotaParams) (CheckUploadQuotaRow, error)
 	CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQuotaIncomingParams) (CheckUploadQuotaIncomingRow, error)
 	CheckWorkspaceAPIKeyQuota(ctx context.Context, workspaceID uuid.UUID) (bool, error)

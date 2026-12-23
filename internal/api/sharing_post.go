@@ -48,7 +48,7 @@ func (s *CoreHandlers) shareWith(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if exceedInfo, err := s.validateClassicSharePlan(r.Context(), authUser.Email, authUserWithPlan.UserPlan); err != nil {
+	if exceedInfo, err := s.validateClassicSharePlan(r.Context(), userUUID, authUserWithPlan.UserPlan, int64(len(req.Objects))); err != nil {
 		if errors.Is(err, ErrDailyShareLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {
@@ -60,6 +60,10 @@ func (s *CoreHandlers) shareWith(w http.ResponseWriter, r *http.Request) {
 
 	shares, notificationStatus, err := s.shares.ShareWith(r.Context(), authUser.Email, userUUID, req.Email, req.Objects, req.Duration, req.Password, req.SendEmail)
 	if err != nil {
+		if errors.Is(err, service.ErrShareQuotaExceeded) {
+			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", shareLimitExceededInfo(authUserWithPlan.UserPlan))
+			return
+		}
 		if errors.Is(err, service.ErrPasswordTooLong) {
 			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "password_too_long")
 			return

@@ -589,6 +589,39 @@ func TestShareWith_HappyPath(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+func TestShareWith_BatchExceedsQuota(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+
+	userID := uuid.New()
+	planID := uuid.New()
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WithArgs(userID, int64(2)).
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(true))
+
+	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
+
+	body, _ := json.Marshal(map[string]any{
+		"email":      "recipient@example.com",
+		"objects":    []string{"one.txt", "two.txt"},
+		"duration":   "24h",
+		"send_email": false,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/files/share", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = injectAuth(req, "sender@example.com", userID.String(), defaultPlan(planID.String()))
+
+	w := httptest.NewRecorder()
+	srv.shareWith(w, req)
+
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+}
+
 // ── getDataSharedForUser tests ────────────────────────────────────────────────
 
 func TestGetDataSharedForUser_WrongMethod(t *testing.T) {

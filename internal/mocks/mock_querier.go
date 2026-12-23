@@ -134,6 +134,21 @@ func (mr *MockQuerierMockRecorder) CheckShareQuota(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckShareQuota", reflect.TypeOf((*MockQuerier)(nil).CheckShareQuota), ctx, arg)
 }
 
+// CheckShareQuotaIncoming mocks base method.
+func (m *MockQuerier) CheckShareQuotaIncoming(ctx context.Context, arg sqlc.CheckShareQuotaIncomingParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckShareQuotaIncoming", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckShareQuotaIncoming indicates an expected call of CheckShareQuotaIncoming.
+func (mr *MockQuerierMockRecorder) CheckShareQuotaIncoming(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckShareQuotaIncoming", reflect.TypeOf((*MockQuerier)(nil).CheckShareQuotaIncoming), ctx, arg)
+}
+
 // CheckUploadQuota mocks base method.
 func (m *MockQuerier) CheckUploadQuota(ctx context.Context, arg sqlc.CheckUploadQuotaParams) (sqlc.CheckUploadQuotaRow, error) {
 	m.ctrl.T.Helper()

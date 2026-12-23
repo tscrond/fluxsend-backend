@@ -52,7 +52,7 @@ func (s *CoreHandlers) quickShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if exceedInfo, err := s.validateClassicSharePlan(r.Context(), authUser.Email, authUserWithPlan.UserPlan); err != nil {
+	if exceedInfo, err := s.validateClassicSharePlan(r.Context(), userUUID, authUserWithPlan.UserPlan, 1); err != nil {
 		if errors.Is(err, ErrDailyShareLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {
@@ -64,6 +64,10 @@ func (s *CoreHandlers) quickShare(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.shares.QuickShare(r.Context(), authUser.Email, userUUID, req.Object, req.Duration, req.Password)
 	if err != nil {
+		if errors.Is(err, service.ErrShareQuotaExceeded) {
+			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", shareLimitExceededInfo(authUserWithPlan.UserPlan))
+			return
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			pkg.WriteJSONResponse(w, http.StatusNotFound, "", "file_not_found")
 			return

@@ -8,6 +8,7 @@ var (
 	ErrTokenExpired                  = errors.New("sharing token has expired")
 	ErrAccessDenied                  = errors.New("access denied")
 	ErrShareBlocked                  = errors.New("share blocked: too many failed password attempts")
+	ErrShareQuotaExceeded            = errors.New("daily share quota exceeded")
 	ErrFileQuotaExceeded             = errors.New("file quota exceeded")
 	ErrStorageQuotaExceeded          = errors.New("storage quota exceeded")
 	ErrDailyUploadQuotaExceeded      = errors.New("daily upload quota exceeded")
