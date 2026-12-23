@@ -27,6 +27,7 @@ var (
 	ErrFileVersionNotFound  = errors.New("file version not found")
 	ErrInvalidVersionCursor = errors.New("invalid version cursor")
 	ErrVersionConflict      = errors.New("current file version changed")
+	ErrFileVersionIsCurrent = errors.New("current file version cannot be deleted")
 )
 
 type FileVersionResult struct {
@@ -62,10 +63,12 @@ type FileVersionService interface {
 	GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error)
 	GetPersonalVersionDownloadInfo(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionDownloadInfo, error)
 	RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
+	DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) error
 	ListWorkspaceVersions(ctx context.Context, workspaceID, fileID, callerID uuid.UUID, cursor string, limit int) (*FileVersionPage, error)
 	GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error)
 	GetWorkspaceVersionDownloadInfo(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionDownloadInfo, error)
 	RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
+	DeleteWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) error
 }
 
 type fileVersionService struct {
@@ -300,6 +303,72 @@ func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID 
 	cleanupDestination = false
 	result := personalVersionResult(version, fileID)
 	return &result, nil
+}
+
+func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) error {
+	if s.repo == nil {
+		return fmt.Errorf("deleting a file version requires repository transaction support")
+	}
+	bucket, err := resolveUserBucketName(ctx, s.queries, s.storage.GetBucketBaseName(), userID)
+	if err != nil {
+		return fmt.Errorf("resolving bucket: %w", err)
+	}
+
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, userID); err != nil {
+		return err
+	}
+	file, err := txq.GetFileByOwnerAndID(ctx, sqlc.GetFileByOwnerAndIDParams{
+		OwnerID: userID,
+		ID:      fileID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrFileVersionNotFound
+		}
+		return err
+	}
+	version, err := txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+		PersonalFileID: sql.NullInt32{Int32: file.ID, Valid: true},
+		ID:             versionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrFileVersionNotFound
+		}
+		return err
+	}
+	if version.IsCurrent {
+		return ErrFileVersionIsCurrent
+	}
+	deleted, err := txq.DeletePersonalFileVersion(ctx, sqlc.DeletePersonalFileVersionParams{
+		PersonalFileID: sql.NullInt32{Int32: file.ID, Valid: true},
+		ID:             versionID,
+	})
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return ErrFileVersionNotFound
+	}
+	if err := s.storage.DeleteObjectFromBucket(ctx, version.StorageKey, bucket); err != nil {
+		return fmt.Errorf("deleting file version object: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (s *fileVersionService) GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error) {
@@ -571,6 +640,81 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 	result := personalVersionResult(version, 0)
 	result.FileID = fileID.String()
 	return &result, nil
+}
+
+func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) error {
+	if s.repo == nil {
+		return fmt.Errorf("deleting a file version requires repository transaction support")
+	}
+
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, workspaceID); err != nil {
+		return err
+	}
+	role, err := txq.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+		WorkspaceID: workspaceID,
+		UserID:      callerID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrWsForbidden
+		}
+		return err
+	}
+	file, err := txq.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
+		ID:          fileID,
+		WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrFileVersionNotFound
+		}
+		return err
+	}
+	if err := checkWsOwnership(role, file.UploadedBy, callerID); err != nil {
+		return err
+	}
+	version, err := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              versionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrFileVersionNotFound
+		}
+		return err
+	}
+	if version.IsCurrent {
+		return ErrFileVersionIsCurrent
+	}
+	deleted, err := txq.DeleteWorkspaceFileVersion(ctx, sqlc.DeleteWorkspaceFileVersionParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              versionID,
+	})
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return ErrFileVersionNotFound
+	}
+	if err := s.storage.DeleteObjectFromBucket(ctx, version.StorageKey, s.storage.GetBucketBaseName()); err != nil {
+		return fmt.Errorf("deleting file version object: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (s *fileVersionService) GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error) {

@@ -20,6 +20,7 @@ import (
 type stubFileVersionService struct {
 	listPersonal    func(context.Context, uuid.UUID, int32, string, int) (*service.FileVersionPage, error)
 	restorePersonal func(context.Context, uuid.UUID, int32, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error)
+	deletePersonal  func(context.Context, uuid.UUID, int32, uuid.UUID) error
 }
 
 func (s *stubFileVersionService) ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*service.FileVersionPage, error) {
@@ -41,6 +42,13 @@ func (s *stubFileVersionService) RestorePersonalVersion(ctx context.Context, use
 	return s.restorePersonal(ctx, userID, fileID, versionID, expected)
 }
 
+func (s *stubFileVersionService) DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) error {
+	if s.deletePersonal != nil {
+		return s.deletePersonal(ctx, userID, fileID, versionID)
+	}
+	return nil
+}
+
 func (s *stubFileVersionService) ListWorkspaceVersions(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string, int) (*service.FileVersionPage, error) {
 	return &service.FileVersionPage{Versions: []service.FileVersionResult{}}, nil
 }
@@ -55,6 +63,10 @@ func (s *stubFileVersionService) GetWorkspaceVersion(context.Context, uuid.UUID,
 
 func (s *stubFileVersionService) RestoreWorkspaceVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error) {
 	return nil, service.ErrFileVersionNotFound
+}
+
+func (s *stubFileVersionService) DeleteWorkspaceVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
+	return nil
 }
 
 func TestListPersonalFileVersions(t *testing.T) {
@@ -148,4 +160,32 @@ func TestRestorePersonalFileVersion_ReturnsConflict(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusConflict, rec.Code)
+}
+
+func TestDeletePersonalFileVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	userID := uuid.New()
+	versionID := uuid.New()
+	called := false
+	srv.versions = &stubFileVersionService{
+		deletePersonal: func(_ context.Context, gotUserID uuid.UUID, fileID int32, gotVersionID uuid.UUID) error {
+			called = true
+			assert.Equal(t, userID, gotUserID)
+			assert.Equal(t, int32(42), fileID)
+			assert.Equal(t, versionID, gotVersionID)
+			return nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Delete("/files/{file_id}/versions/{version_id}", srv.deletePersonalFileVersion)
+	req := httptest.NewRequest(http.MethodDelete, "/files/42/versions/"+versionID.String(), nil)
+	req = injectAuth(req, "test@example.com", userID.String(), defaultPlan(uuid.NewString()))
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, called)
 }
