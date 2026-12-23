@@ -10,7 +10,8 @@ AGENTS.md
 *.dll
 *.so
 *.dylib
-
+prompts/
+audits/
 # Test binary, built with `go test -c`
 *.test
 
@@ -259,5 +260,4 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-
 
