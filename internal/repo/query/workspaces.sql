@@ -96,6 +96,10 @@ SELECT id FROM workspaces
 WHERE id = $1
 FOR UPDATE;
 
+-- name: CountWorkspaceOwners :one
+SELECT COUNT(*) FROM workspace_members
+WHERE workspace_id = $1 AND role = 'owner';
+
 -- name: UpdateWorkspaceMemberRole :exec
 UPDATE workspace_members
 SET role = $1

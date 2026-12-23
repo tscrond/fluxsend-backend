@@ -29,6 +29,7 @@ type Querier interface {
 	ConsumeAuthRateLimitAttempt(ctx context.Context, arg ConsumeAuthRateLimitAttemptParams) (AuthRateLimit, error)
 	ConsumeEmailVerificationChallenge(ctx context.Context, id uuid.UUID) (EmailVerificationChallenge, error)
 	CountUnseenShares(ctx context.Context, sharedFor sql.NullString) (int64, error)
+	CountWorkspaceOwners(ctx context.Context, workspaceID uuid.UUID) (int64, error)
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error)
 	CreateAPIKeyScope(ctx context.Context, arg CreateAPIKeyScopeParams) error
 	CreateAuthRateLimit(ctx context.Context, arg CreateAuthRateLimitParams) (AuthRateLimit, error)

@@ -41,6 +41,8 @@ type WorkspaceInviteResult struct {
 	ExpiresAt   string    `json:"expires_at"`
 }
 
+var ErrLastWorkspaceOwner = errors.New("workspace must have at least one owner")
+
 type UserInviteResult struct {
 	ID            uuid.UUID `json:"id"`
 	WorkspaceID   uuid.UUID `json:"workspace_id"`
@@ -311,7 +313,46 @@ func (w *workspaceService) RemoveWorkspaceMember(ctx context.Context, workspaceI
 }
 
 func (w *workspaceService) UpdateMemberRole(ctx context.Context, workspaceID uuid.UUID, targetUserID uuid.UUID, newRole string) error {
-	if err := w.queries.UpdateWorkspaceMemberRole(ctx, sqlc.UpdateWorkspaceMemberRoleParams{
+	tx, err := w.repo.BeginTx(ctx, nil)
+	if err != nil {
+		logger.FromContext(ctx).Errorw("error beginning transaction for UpdateMemberRole", "workspace_id", workspaceID, "error", err)
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	txq := w.repo.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, workspaceID); err != nil {
+		logger.FromContext(ctx).Errorw("error locking workspace", "workspace_id", workspaceID, "error", err)
+		return err
+	}
+
+	currentRole, err := txq.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+		WorkspaceID: workspaceID,
+		UserID:      targetUserID,
+	})
+	if err != nil {
+		logger.FromContext(ctx).Errorw("error getting workspace member role", "target_user_id", targetUserID, "workspace_id", workspaceID, "error", err)
+		return err
+	}
+
+	if currentRole == "owner" && newRole != "owner" {
+		ownerCount, err := txq.CountWorkspaceOwners(ctx, workspaceID)
+		if err != nil {
+			logger.FromContext(ctx).Errorw("error counting workspace owners", "workspace_id", workspaceID, "error", err)
+			return err
+		}
+		if ownerCount <= 1 {
+			logger.FromContext(ctx).Warnw("rejected demotion of last workspace owner", "target_user_id", targetUserID, "workspace_id", workspaceID)
+			return ErrLastWorkspaceOwner
+		}
+	}
+
+	if err := txq.UpdateWorkspaceMemberRole(ctx, sqlc.UpdateWorkspaceMemberRoleParams{
 		WorkspaceID: workspaceID,
 		UserID:      targetUserID,
 		Role:        newRole,
@@ -319,6 +360,12 @@ func (w *workspaceService) UpdateMemberRole(ctx context.Context, workspaceID uui
 		logger.FromContext(ctx).Errorw("error updating workspace member role", "target_user_id", targetUserID, "workspace_id", workspaceID, "error", err)
 		return err
 	}
+
+	if err := tx.Commit(); err != nil {
+		logger.FromContext(ctx).Errorw("error committing workspace member role update", "target_user_id", targetUserID, "workspace_id", workspaceID, "error", err)
+		return err
+	}
+	committed = true
 	return nil
 }
 
