@@ -94,6 +94,7 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	r.Handle("/files/{file_id}/versions", applyRouteMiddleware(s.listPersonalFileVersions, privateRead))
 	r.Handle("/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getPersonalFileVersion, privateRead))
 	r.Handle("/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadPersonalFileVersion, privateRead))
+	r.Handle("/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restorePersonalFileVersion, privateWrite))
 	r.Handle("/files/received", applyRouteMiddleware(s.getDataSharedForUser, privateRead))
 	r.Handle("/files/received/unseen_count", applyRouteMiddleware(s.getUnseenReceivedCount, privateRead))
 	r.Handle("/files/received/mark_seen", applyRouteMiddleware(s.markReceivedSeen, privateWrite))
@@ -149,6 +150,7 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions", applyRouteMiddleware(s.listWorkspaceFileVersions, workspaceFilesRead))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getWorkspaceFileVersion, workspaceFilesRead))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, workspaceFilesRead))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, workspaceRead))
 }
 

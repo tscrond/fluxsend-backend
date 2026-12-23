@@ -13,6 +13,8 @@ import (
 	"go.uber.org/zap"
 
 	storagetypes "github.com/tscrond/fluxsend-backend/internal/cloud_storage/types"
+	"github.com/tscrond/fluxsend-backend/internal/logger"
+	"github.com/tscrond/fluxsend-backend/internal/repo"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 )
 
@@ -24,6 +26,7 @@ const (
 var (
 	ErrFileVersionNotFound  = errors.New("file version not found")
 	ErrInvalidVersionCursor = errors.New("invalid version cursor")
+	ErrVersionConflict      = errors.New("current file version changed")
 )
 
 type FileVersionResult struct {
@@ -58,19 +61,26 @@ type FileVersionService interface {
 	ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*FileVersionPage, error)
 	GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error)
 	GetPersonalVersionDownloadInfo(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionDownloadInfo, error)
+	RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 	ListWorkspaceVersions(ctx context.Context, workspaceID, fileID, callerID uuid.UUID, cursor string, limit int) (*FileVersionPage, error)
 	GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error)
 	GetWorkspaceVersionDownloadInfo(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionDownloadInfo, error)
+	RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 }
 
 type fileVersionService struct {
 	log     *zap.SugaredLogger
 	queries sqlc.Querier
 	storage storagetypes.ObjectStorage
+	repo    repo.Repository
 }
 
 func NewFileVersionService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage) FileVersionService {
 	return &fileVersionService{log: log, queries: queries, storage: storage}
+}
+
+func NewFileVersionServiceWithRepository(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository) FileVersionService {
+	return &fileVersionService{log: log, queries: queries, storage: storage, repo: repository}
 }
 
 func (s *fileVersionService) ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*FileVersionPage, error) {
@@ -156,6 +166,140 @@ func (s *fileVersionService) GetPersonalVersionDownloadInfo(ctx context.Context,
 		MIMEType:  version.MimeType.String,
 		Size:      version.Size,
 	}, nil
+}
+
+func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, sourceVersionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+	if s.repo == nil {
+		return nil, fmt.Errorf("restoring a file version requires repository transaction support")
+	}
+	file, err := s.queries.GetFileByOwnerAndID(ctx, sqlc.GetFileByOwnerAndIDParams{
+		OwnerID: userID,
+		ID:      fileID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	source, err := s.queries.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
+		ID:             sourceVersionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	bucket, err := resolveUserBucketName(ctx, s.queries, s.storage.GetBucketBaseName(), userID)
+	if err != nil {
+		return nil, fmt.Errorf("resolving bucket: %w", err)
+	}
+	newVersionID := uuid.New()
+	destinationKey := newVersionID.String()
+	if err := s.storage.CopyObject(ctx, source.StorageKey, destinationKey, bucket); err != nil {
+		return nil, err
+	}
+	cleanupDestination := true
+	defer func() {
+		if cleanupDestination {
+			s.deleteRestoreObject(ctx, destinationKey, bucket)
+		}
+	}()
+
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, userID); err != nil {
+		return nil, err
+	}
+	file, err = txq.GetFileByOwnerAndID(ctx, sqlc.GetFileByOwnerAndIDParams{
+		OwnerID: userID,
+		ID:      fileID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	source, err = txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
+		ID:             sourceVersionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	current, currentErr := txq.GetCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: fileID, Valid: true})
+	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	quota, err := txq.CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
+		ID:       userID,
+		FileName: file.FileName,
+		Size:     source.Size,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := uploadQuotaError(quota); err != nil {
+		return nil, err
+	}
+	latest, err := txq.GetLatestPersonalFileVersionNumber(ctx, sql.NullInt32{Int32: fileID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	if err := txq.ClearCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: fileID, Valid: true}); err != nil {
+		return nil, err
+	}
+	version, err := txq.InsertFileVersion(ctx, sqlc.InsertFileVersionParams{
+		ID:             newVersionID,
+		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
+		VersionNumber:  latest + 1,
+		StorageKey:     destinationKey,
+		Size:           source.Size,
+		MimeType:       source.MimeType,
+		Checksum:       source.Checksum,
+		CreatedBy:      uuid.NullUUID{UUID: userID, Valid: true},
+		SourceVersionID: uuid.NullUUID{
+			UUID:  source.ID,
+			Valid: true,
+		},
+		IsCurrent: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := txq.UpdateFileCurrentContent(ctx, sqlc.UpdateFileCurrentContentParams{
+		ID:             fileID,
+		FileType:       source.MimeType,
+		Size:           sql.NullInt64{Int64: source.Size, Valid: true},
+		Md5Checksum:    source.Checksum.String,
+		StorageMapping: newVersionID,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		cleanupDestination = false
+		return nil, err
+	}
+	committed = true
+	cleanupDestination = false
+	result := personalVersionResult(version, fileID)
+	return &result, nil
 }
 
 func (s *fileVersionService) GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error) {
@@ -281,6 +425,154 @@ func (s *fileVersionService) GetWorkspaceVersionDownloadInfo(ctx context.Context
 	}, nil
 }
 
+func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, sourceVersionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+	if s.repo == nil {
+		return nil, fmt.Errorf("restoring a file version requires repository transaction support")
+	}
+	role, err := s.queries.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+		WorkspaceID: workspaceID,
+		UserID:      callerID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrWsForbidden
+		}
+		return nil, err
+	}
+	if !wsCanWrite(role) {
+		return nil, ErrWsForbidden
+	}
+	file, err := s.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
+		ID:          fileID,
+		WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	if err := checkWsOwnership(role, file.UploadedBy, callerID); err != nil {
+		return nil, err
+	}
+	source, err := s.queries.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              sourceVersionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	newVersionID := uuid.New()
+	destinationKey := workspaceUploadObjectKey(workspaceID, newVersionID)
+	bucket := s.storage.GetBucketBaseName()
+	if err := s.storage.CopyObject(ctx, source.StorageKey, destinationKey, bucket); err != nil {
+		return nil, err
+	}
+	cleanupDestination := true
+	defer func() {
+		if cleanupDestination {
+			s.deleteRestoreObject(ctx, destinationKey, bucket)
+		}
+	}()
+
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, workspaceID); err != nil {
+		return nil, err
+	}
+	file, err = txq.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
+		ID:          fileID,
+		WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	source, err = txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              sourceVersionID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileVersionNotFound
+		}
+		return nil, err
+	}
+	current, currentErr := txq.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileID, Valid: true})
+	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
+		ID:            workspaceID,
+		IncomingFiles: 0,
+		IncomingBytes: source.Size,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := workspaceFileQuotaError(quota); err != nil {
+		return nil, err
+	}
+	latest, err := txq.GetLatestWorkspaceFileVersionNumber(ctx, uuid.NullUUID{UUID: fileID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	if err := txq.ClearCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileID, Valid: true}); err != nil {
+		return nil, err
+	}
+	version, err := txq.InsertFileVersion(ctx, sqlc.InsertFileVersionParams{
+		ID:              newVersionID,
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		VersionNumber:   latest + 1,
+		StorageKey:      destinationKey,
+		Size:            source.Size,
+		MimeType:        source.MimeType,
+		Checksum:        source.Checksum,
+		CreatedBy:       uuid.NullUUID{UUID: callerID, Valid: true},
+		SourceVersionID: uuid.NullUUID{
+			UUID:  source.ID,
+			Valid: true,
+		},
+		IsCurrent: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := txq.UpdateWorkspaceFileCurrentContent(ctx, sqlc.UpdateWorkspaceFileCurrentContentParams{
+		ID:          fileID,
+		WorkspaceID: workspaceID,
+		FileType:    source.MimeType,
+		Size:        source.Size,
+		Md5Checksum: source.Checksum,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		cleanupDestination = false
+		return nil, err
+	}
+	committed = true
+	cleanupDestination = false
+	result := personalVersionResult(version, 0)
+	result.FileID = fileID.String()
+	return &result, nil
+}
+
 func (s *fileVersionService) GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error) {
 	if _, err := s.queries.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
 		WorkspaceID: workspaceID,
@@ -338,6 +630,28 @@ func nullableUUIDString(value uuid.NullUUID) string {
 		return ""
 	}
 	return value.UUID.String()
+}
+
+func ensureExpectedCurrentVersion(current sqlc.FileVersion, currentErr error, expected *uuid.UUID) error {
+	if currentErr != nil {
+		if errors.Is(currentErr, sql.ErrNoRows) {
+			if expected != nil {
+				return ErrVersionConflict
+			}
+			return nil
+		}
+		return currentErr
+	}
+	if expected != nil && current.ID != *expected {
+		return ErrVersionConflict
+	}
+	return nil
+}
+
+func (s *fileVersionService) deleteRestoreObject(ctx context.Context, objectKey, bucket string) {
+	if err := s.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); err != nil {
+		logger.FromContext(ctx).Errorw("error deleting failed restore object", "object", objectKey, "error", err)
+	}
 }
 
 func personalVersionResult(version sqlc.FileVersion, fileID int32) FileVersionResult {

@@ -121,6 +121,7 @@ func (s *CoreHandlers) registerFileRoutes(r chi.Router, protected routeMiddlewar
 	r.Handle("/files/{file_id}/versions", applyRouteMiddleware(s.listPersonalFileVersions, protected))
 	r.Handle("/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getPersonalFileVersion, protected))
 	r.Handle("/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadPersonalFileVersion, protected))
+	r.Handle("/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restorePersonalFileVersion, protected))
 
 	r.Handle("/files/received", applyRouteMiddleware(s.getDataSharedForUser, protected))
 	r.Handle("/files/received/unseen_count", applyRouteMiddleware(s.getUnseenReceivedCount, protected))
@@ -165,6 +166,7 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions", applyRouteMiddleware(s.listWorkspaceFileVersions, protected))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, protected))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
 }
 
