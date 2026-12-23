@@ -1,11 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,9 +22,14 @@ import (
 	"go.uber.org/zap"
 
 	storagetypes "github.com/tscrond/fluxsend-backend/internal/cloud_storage/types"
+	"github.com/tscrond/fluxsend-backend/internal/filedata"
 	"github.com/tscrond/fluxsend-backend/internal/mocks"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 )
+
+type memoryMultipartFile struct{ *bytes.Reader }
+
+func (memoryMultipartFile) Close() error { return nil }
 
 // newFileTestSvc creates a FileService backed by the given mocks.
 func newFileTestSvc(q *mocks.MockQuerier, s *mocks.MockObjectStorage) FileService {
@@ -268,6 +275,13 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 		})
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(8)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
+			AddRow(false, false, false))
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at\n")).
 		WithArgs(ownerID, "docs/report.pdf", sql.NullString{Valid: true, String: "application/pdf"}, sql.NullInt64{Valid: true, Int64: 8}, "multipart-etag-2", sqlmock.AnyArg(), storageMapping).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token", "owner_id", "storage_mapping", "created_at"}).
@@ -283,6 +297,150 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 	assert.Equal(t, "docs/report.pdf", result.FileName)
 	assert.Equal(t, "multipart-etag-2", result.Md5Checksum)
 	assert.Equal(t, int64(8), result.Size)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_CompleteUpload_RejectsQuotaAtCompletion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvcWithRepository(db, stor)
+
+	uploadID := uuid.New()
+	ownerID := uuid.New()
+	storageMapping := uuid.New()
+	createdAt := time.Now()
+	metadata, err := json.Marshal(map[string]any{"etag": "etag-1"})
+	require.NoError(t, err)
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path FROM file_uploads\nWHERE id = $1\nORDER BY id\nLIMIT 1\n")).
+		WithArgs(uploadID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id", "storage_backend", "storage_upload_id", "storage_mapping", "file_name", "file_type", "expected_size", "uploaded_size", "status", "created_at", "updated_at", "workspace_id", "path"}).
+			AddRow(uploadID, ownerID, "s3", "storage-upload-1", storageMapping, "report.pdf", "application/pdf", int64(4), int64(0), "uploading", createdAt, createdAt, nil, "/"))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
+		WithArgs(ownerID, "report.pdf").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, upload_id, part_number, storage_metadata, size, created_at FROM file_upload_parts\nWHERE upload_id = $1\nORDER BY part_number\n")).
+		WithArgs(uploadID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "upload_id", "part_number", "storage_metadata", "size", "created_at"}).
+			AddRow(uuid.New(), uploadID, int32(1), metadata, int64(4), createdAt))
+
+	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_bucket"}).AddRow("fluxsend-internal-123"))
+	stor.EXPECT().CompleteMultipartUpload(gomock.Any(), "fluxsend-internal-123", storageMapping.String(), "storage-upload-1", gomock.Any()).
+		Return(&storagetypes.CompleteMultipartUploadResult{ETag: "etag"}, nil)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(4)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
+			AddRow(true, false, false))
+	mock.ExpectQuery("UPDATE file_uploads").
+		WillReturnError(errors.New("cleanup marker"))
+	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping.String(), "fluxsend-internal-123").Return(nil)
+	mock.ExpectRollback()
+
+	_, err = svc.CompleteUpload(context.Background(), uploadID.String(), ownerID)
+	require.ErrorIs(t, err, ErrFileQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_Upload_RejectsQuota(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvcWithRepository(db, stor)
+
+	ownerID := uuid.New()
+	storageMapping := gomock.Any()
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
+		WithArgs(ownerID, "doc.txt").
+		WillReturnError(sql.ErrNoRows)
+	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_bucket"}).AddRow("fluxsend-internal-123"))
+	stor.EXPECT().PutObject(gomock.Any(), "fluxsend-internal-123", storageMapping, gomock.Any(), int64(5), gomock.Any()).
+		Return(&storagetypes.PutObjectResult{MD5: "md5", Size: 5, ContentType: "text/plain"}, nil)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(5)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
+			AddRow(false, true, false))
+	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping, "fluxsend-internal-123").Return(nil)
+	mock.ExpectRollback()
+
+	err = svc.Upload(context.Background(), &filedata.FileData{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		OwnerUserID:    ownerID,
+	})
+	require.ErrorIs(t, err, ErrStorageQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvcWithRepository(db, stor)
+
+	ownerID := uuid.New()
+	commitErr := errors.New("commit outcome unknown")
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
+		WithArgs(ownerID, "doc.txt").
+		WillReturnError(sql.ErrNoRows)
+	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_bucket"}).AddRow("fluxsend-internal-123"))
+	stor.EXPECT().PutObject(gomock.Any(), "fluxsend-internal-123", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		Return(&storagetypes.PutObjectResult{MD5: "md5", Size: 5, ContentType: "text/plain"}, nil)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(5)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
+			AddRow(false, false, false))
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files")).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
+			"owner_id", "storage_mapping", "created_at",
+		}).AddRow(
+			int32(1), "doc.txt", sql.NullString{Valid: true, String: "text/plain"}, sql.NullInt64{Valid: true, Int64: 5},
+			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), time.Now(),
+		))
+	mock.ExpectCommit().WillReturnError(commitErr)
+
+	err = svc.Upload(context.Background(), &filedata.FileData{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		OwnerUserID:    ownerID,
+	})
+	require.ErrorIs(t, err, commitErr)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

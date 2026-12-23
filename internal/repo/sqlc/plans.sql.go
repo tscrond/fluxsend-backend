@@ -74,6 +74,45 @@ func (q *Queries) CheckUploadQuota(ctx context.Context, arg CheckUploadQuotaPara
 	return i, err
 }
 
+const checkUploadQuotaIncoming = `-- name: CheckUploadQuotaIncoming :one
+SELECT
+    (
+        (SELECT COUNT(*) FROM files WHERE files.owner_id = $1) + 1
+    ) > p.max_files AS files_exceeded,
+    (
+        (SELECT COALESCE(SUM(files.size), 0) FROM files WHERE files.owner_id = $1) + $2::BIGINT
+    ) > p.max_total_storage_bytes AS storage_exceeded,
+    (
+        (
+            SELECT COUNT(*)
+            FROM files
+            WHERE files.owner_id = $1
+              AND files.created_at >= NOW() - INTERVAL '1 day'
+        ) + 1
+    ) > p.max_files_sent_per_day AS daily_exceeded
+FROM users usr
+JOIN plans p ON p.id = usr.plan_id
+WHERE usr.id = $1
+`
+
+type CheckUploadQuotaIncomingParams struct {
+	OwnerID uuid.UUID `json:"owner_id"`
+	Size    int64     `json:"size"`
+}
+
+type CheckUploadQuotaIncomingRow struct {
+	FilesExceeded   bool `json:"files_exceeded"`
+	StorageExceeded bool `json:"storage_exceeded"`
+	DailyExceeded   bool `json:"daily_exceeded"`
+}
+
+func (q *Queries) CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQuotaIncomingParams) (CheckUploadQuotaIncomingRow, error) {
+	row := q.db.QueryRowContext(ctx, checkUploadQuotaIncoming, arg.OwnerID, arg.Size)
+	var i CheckUploadQuotaIncomingRow
+	err := row.Scan(&i.FilesExceeded, &i.StorageExceeded, &i.DailyExceeded)
+	return i, err
+}
+
 const deletePlan = `-- name: DeletePlan :exec
 DELETE FROM plans WHERE id = $1
 `

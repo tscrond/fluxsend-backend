@@ -67,13 +67,21 @@ api_keys AS (
 		AND ak.revoked_at IS NULL
 )
 SELECT
-    (u.file_count   >= pl.max_files_workspace)               AS files_exceeded,
-    (u.total_bytes  >= pl.max_total_storage_bytes_workspace) AS storage_exceeded,
-    (u.folder_count >= pl.max_workspace_folders)             AS folders_exceeded,
-	    (m.member_count >= pl.max_users_workspace)               AS users_exceeded,
-	    (a.api_key_count >= pl.max_workspace_api_keys)           AS api_keys_exceeded
+    (u.file_count   + $2::BIGINT   > pl.max_files_workspace)              AS files_exceeded,
+    (u.total_bytes  + $3::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
+    (u.folder_count + $4::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
+    (m.member_count + $5::BIGINT > pl.max_users_workspace)              AS users_exceeded,
+    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
 FROM usage u, plan pl, members m, api_keys a
 `
+
+type CheckWorkspaceResourceQuotaParams struct {
+	ID              uuid.UUID `json:"id"`
+	IncomingFiles   int64     `json:"incoming_files"`
+	IncomingBytes   int64     `json:"incoming_bytes"`
+	IncomingFolders int64     `json:"incoming_folders"`
+	IncomingMembers int64     `json:"incoming_members"`
+}
 
 type CheckWorkspaceResourceQuotaRow struct {
 	FilesExceeded   bool `json:"files_exceeded"`
@@ -83,8 +91,14 @@ type CheckWorkspaceResourceQuotaRow struct {
 	ApiKeysExceeded bool `json:"api_keys_exceeded"`
 }
 
-func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, id uuid.UUID) (CheckWorkspaceResourceQuotaRow, error) {
-	row := q.db.QueryRowContext(ctx, checkWorkspaceResourceQuota, id)
+func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWorkspaceResourceQuotaParams) (CheckWorkspaceResourceQuotaRow, error) {
+	row := q.db.QueryRowContext(ctx, checkWorkspaceResourceQuota,
+		arg.ID,
+		arg.IncomingFiles,
+		arg.IncomingBytes,
+		arg.IncomingFolders,
+		arg.IncomingMembers,
+	)
 	var i CheckWorkspaceResourceQuotaRow
 	err := row.Scan(
 		&i.FilesExceeded,
@@ -98,10 +112,12 @@ func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, id uuid.UUID)
 
 const checkWorkspacesPerUserQuota = `-- name: CheckWorkspacesPerUserQuota :one
 SELECT (
-    SELECT COUNT(*)
-    FROM workspaces
-    WHERE owner_id = $1
-) >= p.max_user_workspaces AS workspaces_exceeded
+    (
+        SELECT COUNT(*)
+        FROM workspaces
+        WHERE owner_id = $1
+    ) + 1
+) > p.max_user_workspaces AS workspaces_exceeded
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1
@@ -623,6 +639,19 @@ func (q *Queries) ListWorkspaceIDsByOwner(ctx context.Context, ownerID uuid.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockWorkspace = `-- name: LockWorkspace :one
+SELECT id FROM workspaces
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockWorkspace(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, lockWorkspace, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const renameWorkspace = `-- name: RenameWorkspace :one

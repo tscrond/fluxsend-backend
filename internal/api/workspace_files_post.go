@@ -201,6 +201,9 @@ func (s *CoreHandlers) completeWorkspaceUploadHandler(w http.ResponseWriter, r *
 	result, err := s.workspaceFiles.CompleteWorkspaceUpload(r.Context(), workspaceID, uploadId)
 	if err != nil {
 		s.metrics.RecordUploadSession("workspace", "failed")
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, service.ErrMultipartUploadIncomplete):
 			pkg.WriteJSONResponse(w, http.StatusBadRequest, "multipart_upload_incomplete", "")
@@ -342,6 +345,9 @@ func (s *CoreHandlers) uploadWorkspaceFile(w http.ResponseWriter, r *http.Reques
 	fd := filedata.NewWorkspaceFileData(file, header, header.Filename, folder, workspaceID.String(), callerID.String())
 	results, err := s.workspaceFiles.CreateWorkspaceFiles(r.Context(), workspaceID, []filedata.WorkspaceFileData{*fd})
 	if err != nil {
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "upload_failed")
 		return
 	}

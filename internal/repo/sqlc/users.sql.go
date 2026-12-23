@@ -133,6 +133,17 @@ func (q *Queries) ListWorkspaceObjectKeysByUploader(ctx context.Context, uploade
 	return items, nil
 }
 
+const lockUserForUpdate = `-- name: LockUserForUpdate :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockUserForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, lockUserForUpdate, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const updateUserBucketNameById = `-- name: UpdateUserBucketNameById :exec
 UPDATE users SET user_bucket = $1 WHERE id = $2
 `

@@ -91,6 +91,11 @@ WHERE wi.email = $1 AND wi.expires_at > now();
 SELECT role FROM workspace_members
 WHERE workspace_id = $1 AND user_id = $2;
 
+-- name: LockWorkspace :one
+SELECT id FROM workspaces
+WHERE id = $1
+FOR UPDATE;
+
 -- name: UpdateWorkspaceMemberRole :exec
 UPDATE workspace_members
 SET role = $1
@@ -98,10 +103,12 @@ WHERE workspace_id = $2 AND user_id = $3;
 
 -- name: CheckWorkspacesPerUserQuota :one
 SELECT (
-    SELECT COUNT(*)
-    FROM workspaces
-    WHERE owner_id = $1
-) >= p.max_user_workspaces AS workspaces_exceeded
+    (
+        SELECT COUNT(*)
+        FROM workspaces
+        WHERE owner_id = $1
+    ) + 1
+) > p.max_user_workspaces AS workspaces_exceeded
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1;
@@ -140,11 +147,11 @@ api_keys AS (
 		AND ak.revoked_at IS NULL
 )
 SELECT
-    (u.file_count   >= pl.max_files_workspace)               AS files_exceeded,
-    (u.total_bytes  >= pl.max_total_storage_bytes_workspace) AS storage_exceeded,
-    (u.folder_count >= pl.max_workspace_folders)             AS folders_exceeded,
-	    (m.member_count >= pl.max_users_workspace)               AS users_exceeded,
-	    (a.api_key_count >= pl.max_workspace_api_keys)           AS api_keys_exceeded
+    (u.file_count   + sqlc.arg(incoming_files)::BIGINT   > pl.max_files_workspace)              AS files_exceeded,
+    (u.total_bytes  + sqlc.arg(incoming_bytes)::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
+    (u.folder_count + sqlc.arg(incoming_folders)::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
+    (m.member_count + sqlc.arg(incoming_members)::BIGINT > pl.max_users_workspace)              AS users_exceeded,
+    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
 FROM usage u, plan pl, members m, api_keys a;
 
 -- name: GetWorkspaceQuotaDetails :one

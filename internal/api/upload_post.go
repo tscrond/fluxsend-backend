@@ -82,7 +82,7 @@ func (s *CoreHandlers) uploadInitHandler(w http.ResponseWriter, r *http.Request)
 
 	userUUID := uuid.MustParse(authUserWithPlan.AuthorizedUserInfo.UserID)
 	// enforce plan limits on uploads
-	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), userUUID, authUserWithPlan.UserPlan); err != nil {
+	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), userUUID, authUserWithPlan.UserPlan, req.Size); err != nil {
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			s.metrics.RecordUploadSession("private", "failed")
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
@@ -224,6 +224,9 @@ func (s *CoreHandlers) completeUploadHandler(w http.ResponseWriter, r *http.Requ
 	result, err := s.files.CompleteUpload(r.Context(), uploadId, userID)
 	if err != nil {
 		s.metrics.RecordUploadSession("private", "failed")
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, service.ErrAccessDenied):
 			pkg.WriteJSONResponse(w, http.StatusForbidden, "access_denied", "")
@@ -367,7 +370,7 @@ func (s *CoreHandlers) uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	fileData.OwnerUserID = uuid.MustParse(userUUID)
 
-	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), uuid.MustParse(userUUID), userPlan); err != nil {
+	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), uuid.MustParse(userUUID), userPlan, header.Size); err != nil {
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {
@@ -378,6 +381,9 @@ func (s *CoreHandlers) uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.files.Upload(r.Context(), fileData); err != nil {
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, storagetypes.ErrFileAlreadyExists):
 			pkg.WriteJSONResponse(w, http.StatusConflict, "File already exists", "")

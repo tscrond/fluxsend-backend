@@ -1,18 +1,25 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"io"
+	"mime/multipart"
+	"regexp"
 	"testing"
 	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap"
 
+	storagetypes "github.com/tscrond/fluxsend-backend/internal/cloud_storage/types"
+	"github.com/tscrond/fluxsend-backend/internal/filedata"
 	"github.com/tscrond/fluxsend-backend/internal/mocks"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 )
@@ -124,6 +131,107 @@ func TestWorkspaceFileService_GetWorkspaceFilesTree_VirtualFolder(t *testing.T) 
 	// "docs" virtual folder should appear
 	require.Len(t, tree.Folders, 1)
 	assert.Equal(t, "docs", tree.Folders[0].Name)
+}
+
+func TestWorkspaceFileService_CreateWorkspaceFiles_RejectsQuotaAndCleansObject(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	wsID := uuid.New()
+	uploaderID := uuid.New()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceFileServiceWithRepository(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		stor,
+		repository,
+	)
+
+	stor.EXPECT().GetBucketBaseName().Return("ws-bucket")
+	var objectKey string
+	stor.EXPECT().PutObject(gomock.Any(), "ws-bucket", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, key string, _ io.Reader, _ int64, _ string) (*storagetypes.PutObjectResult, error) {
+			objectKey = key
+			return &storagetypes.PutObjectResult{MD5: "md5", Size: 5, ContentType: "text/plain"}, nil
+		})
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockWorkspace").
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("CheckWorkspaceResourceQuota").
+		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
+			AddRow(true, false, false, false, false))
+	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), "ws-bucket").
+		DoAndReturn(func(_ context.Context, key, _ string) error {
+			assert.Equal(t, objectKey, key)
+			return nil
+		})
+	mock.ExpectRollback()
+
+	_, err = svc.CreateWorkspaceFiles(context.Background(), wsID, []filedata.WorkspaceFileData{{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		Folder:         "/",
+		WorkspaceID:    wsID.String(),
+		UploaderUserID: uploaderID.String(),
+		FileName:       "doc.txt",
+	}})
+	require.ErrorIs(t, err, ErrWorkspaceFileQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	wsID := uuid.New()
+	uploaderID := uuid.New()
+	commitErr := errors.New("commit outcome unknown")
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceFileServiceWithRepository(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		stor,
+		repository,
+	)
+
+	stor.EXPECT().GetBucketBaseName().Return("ws-bucket")
+	stor.EXPECT().PutObject(gomock.Any(), "ws-bucket", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		Return(&storagetypes.PutObjectResult{MD5: "md5", Size: 5, ContentType: "text/plain"}, nil)
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockWorkspace").
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("CheckWorkspaceResourceQuota").
+		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
+			AddRow(false, false, false, false, false))
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO workspace_files")).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "workspace_id", "uploaded_by", "file_name", "file_type", "size", "md5_checksum", "path", "created_at",
+		}).AddRow(
+			uuid.New(), wsID, uploaderID, "doc.txt", sql.NullString{Valid: true, String: "text/plain"},
+			int64(5), sql.NullString{Valid: true, String: "md5"}, "/", time.Now(),
+		))
+	mock.ExpectCommit().WillReturnError(commitErr)
+
+	_, err = svc.CreateWorkspaceFiles(context.Background(), wsID, []filedata.WorkspaceFileData{{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		Folder:         "/",
+		WorkspaceID:    wsID.String(),
+		UploaderUserID: uploaderID.String(),
+		FileName:       "doc.txt",
+	}})
+	require.ErrorIs(t, err, commitErr)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // --- CreateWorkspaceFolder ------------------------------------------------

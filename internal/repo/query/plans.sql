@@ -61,6 +61,26 @@ SELECT
 FROM usage u, plans p
 WHERE p.id = $2;
 
+-- name: CheckUploadQuotaIncoming :one
+SELECT
+    (
+        (SELECT COUNT(*) FROM files WHERE files.owner_id = $1) + 1
+    ) > p.max_files AS files_exceeded,
+    (
+        (SELECT COALESCE(SUM(files.size), 0) FROM files WHERE files.owner_id = $1) + sqlc.arg(size)::BIGINT
+    ) > p.max_total_storage_bytes AS storage_exceeded,
+    (
+        (
+            SELECT COUNT(*)
+            FROM files
+            WHERE files.owner_id = $1
+              AND files.created_at >= NOW() - INTERVAL '1 day'
+        ) + 1
+    ) > p.max_files_sent_per_day AS daily_exceeded
+FROM users usr
+JOIN plans p ON p.id = usr.plan_id
+WHERE usr.id = $1;
+
 -- name: CheckShareQuota :one
 SELECT
     (

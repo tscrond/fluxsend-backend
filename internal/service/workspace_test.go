@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,6 +60,34 @@ func TestWorkspaceService_GetUserWorkspaces_DBError(t *testing.T) {
 
 	_, err := svc.GetUserWorkspaces(context.Background(), uuid.New())
 	assert.ErrorIs(t, err, dbErr)
+}
+
+func TestWorkspaceService_CreateWorkspace_RejectsQuota(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	userID := uuid.New()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockUserForUpdate").
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(userID))
+	mock.ExpectQuery("CheckWorkspacesPerUserQuota").
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"workspaces_exceeded"}).AddRow(true))
+	mock.ExpectRollback()
+
+	err = svc.CreateWorkspace(context.Background(), userID, "My Workspace", "my-workspace")
+	require.ErrorIs(t, err, ErrWorkspaceCountQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // --- DeleteWorkspace -----------------------------------------------------
@@ -295,10 +324,66 @@ func TestWorkspaceService_RemoveWorkspaceMember_HappyPath(t *testing.T) {
 // --- AcceptWorkspaceInvite -----------------------------------------------
 
 func TestWorkspaceService_AcceptWorkspaceInvite_HappyPath(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	q := mocks.NewMockQuerier(ctrl)
-	repo := mocks.NewMockRepository(ctrl)
-	svc := newWsSvc(q, repo, mocks.NewMockObjectStorage(ctrl))
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
+
+	wsID := uuid.New()
+	invID := uuid.New()
+	userID := uuid.New()
+	joinedAt := time.Now()
+	const tok = "invite-tok"
+	const email = "user@example.com"
+
+	mock.ExpectQuery("GetWorkspaceInviteByToken").
+		WithArgs(tok).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "email", "token", "role", "expires_at"}).
+			AddRow(invID, wsID, email, tok, "editor", time.Now().Add(time.Hour)))
+	mock.ExpectQuery("GetWorkspaceMember").
+		WithArgs(wsID, userID).
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockWorkspace").
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("CheckWorkspaceResourceQuota").
+		WithArgs(wsID, int64(0), int64(0), int64(0), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
+			AddRow(false, false, false, false, false))
+	mock.ExpectQuery("CreateWorkspaceMember").
+		WithArgs(wsID, userID, "editor").
+		WillReturnRows(sqlmock.NewRows([]string{"workspace_id", "user_id", "role", "joined_at"}).
+			AddRow(wsID, userID, "editor", joinedAt))
+	mock.ExpectExec("DeleteWorkspaceInviteByToken").
+		WithArgs(tok).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err = svc.AcceptWorkspaceInvite(context.Background(), tok, userID, email)
+	assert.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceService_AcceptWorkspaceInvite_RejectsMemberQuota(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
 
 	wsID := uuid.New()
 	invID := uuid.New()
@@ -306,24 +391,26 @@ func TestWorkspaceService_AcceptWorkspaceInvite_HappyPath(t *testing.T) {
 	const tok = "invite-tok"
 	const email = "user@example.com"
 
-	q.EXPECT().GetWorkspaceInviteByToken(gomock.Any(), tok).Return(sqlc.WorkspaceInvite{
-		ID:          invID,
-		WorkspaceID: wsID,
-		Email:       email,
-		Role:        "editor",
-		ExpiresAt:   time.Now().Add(time.Hour),
-	}, nil)
-	// Not yet a member
-	q.EXPECT().GetWorkspaceMember(gomock.Any(), sqlc.GetWorkspaceMemberParams{
-		WorkspaceID: wsID, UserID: userID,
-	}).Return(sqlc.WorkspaceMember{}, sql.ErrNoRows)
-	q.EXPECT().CreateWorkspaceMember(gomock.Any(), sqlc.CreateWorkspaceMemberParams{
-		WorkspaceID: wsID, UserID: userID, Role: "editor",
-	}).Return(sqlc.WorkspaceMember{}, nil)
-	q.EXPECT().DeleteWorkspaceInviteByToken(gomock.Any(), tok).Return(nil)
+	mock.ExpectQuery("GetWorkspaceInviteByToken").
+		WithArgs(tok).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "email", "token", "role", "expires_at"}).
+			AddRow(invID, wsID, email, tok, "editor", time.Now().Add(time.Hour)))
+	mock.ExpectQuery("GetWorkspaceMember").
+		WithArgs(wsID, userID).
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockWorkspace").
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("CheckWorkspaceResourceQuota").
+		WithArgs(wsID, int64(0), int64(0), int64(0), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
+			AddRow(false, false, false, true, false))
+	mock.ExpectRollback()
 
-	err := svc.AcceptWorkspaceInvite(context.Background(), tok, userID, email)
-	assert.NoError(t, err)
+	err = svc.AcceptWorkspaceInvite(context.Background(), tok, userID, email)
+	require.ErrorIs(t, err, ErrWorkspaceMemberQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestWorkspaceService_AcceptWorkspaceInvite_Expired(t *testing.T) {

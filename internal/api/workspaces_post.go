@@ -84,6 +84,9 @@ func (s *CoreHandlers) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		workspaceResponse.Name,
 		workspaceResponse.Slug,
 	); err != nil {
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
 		return
 	}
@@ -215,6 +218,9 @@ func (s *CoreHandlers) acceptWorkspaceInvite(w http.ResponseWriter, r *http.Requ
 	}
 
 	if err := s.workspaces.AcceptWorkspaceInvite(r.Context(), req.Token, userUUID, authUser.Email); err != nil {
+		if writeServiceQuotaResponse(w, err) {
+			return
+		}
 		switch err.Error() {
 		case "invite_not_found":
 			pkg.WriteJSONResponse(w, http.StatusNotFound, "", "invite_not_found")
