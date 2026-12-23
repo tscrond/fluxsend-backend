@@ -16,7 +16,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	storagetypes "github.com/tscrond/fluxsend-backend/internal/cloud_storage/types"
 	"github.com/tscrond/fluxsend-backend/internal/filedata"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
@@ -189,11 +188,6 @@ func wsFolderName(fullPath string) string {
 
 func workspaceUploadObjectKey(workspaceId, fileId uuid.UUID) string {
 	return workspaceId.String() + "/" + fileId.String()
-}
-
-func isUniqueWorkspaceFileViolation(err error) bool {
-	var pqErr *pq.Error
-	return errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == "unique_workspace_file"
 }
 
 func (w *workspaceFileService) getWorkspaceUploadByID(ctx context.Context, workspaceId uuid.UUID, uploadId string) (sqlc.FileUpload, error) {
@@ -389,20 +383,7 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 	}
 
 	if upload.Status == "completed" {
-		file, getErr := w.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
-			ID:          upload.StorageMapping,
-			WorkspaceID: workspaceId,
-		})
-		if getErr != nil {
-			return nil, getErr
-		}
-
-		return &filedata.CompleteUploadResult{
-			UploadId:    upload.ID.String(),
-			FileName:    file.FileName,
-			Md5Checksum: file.Md5Checksum.String,
-			Size:        file.Size,
-		}, nil
+		return w.completedWorkspaceUploadResult(ctx, workspaceId, upload)
 	}
 
 	if upload.Status != "uploading" {
@@ -411,18 +392,6 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 
 	if !upload.StorageUploadID.Valid || strings.TrimSpace(upload.StorageUploadID.String) == "" {
 		return nil, fmt.Errorf("%w: missing storage upload id", storagetypes.ErrUploadFailed)
-	}
-
-	_, err = w.queries.GetWorkspaceFileByName(ctx, sqlc.GetWorkspaceFileByNameParams{
-		WorkspaceID: workspaceId,
-		Path:        wsNormPath(upload.Path),
-		FileName:    upload.FileName,
-	})
-	if err == nil {
-		return nil, storagetypes.ErrFileAlreadyExists
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
 	}
 
 	partRows, err := w.queries.ListFileUploadPartsByUploadID(ctx, upload.ID)
@@ -478,9 +447,25 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota lock failure")
 		return nil, err
 	}
+	existingFile, err := txq.LockWorkspaceFileByName(ctx, sqlc.LockWorkspaceFileByNameParams{
+		WorkspaceID: workspaceId,
+		Path:        wsNormPath(upload.Path),
+		FileName:    upload.FileName,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "file lock failure")
+		return nil, err
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		existingFile = sqlc.WorkspaceFile{}
+	}
+	incomingFiles := int64(1)
+	if existingFile.ID != uuid.Nil {
+		incomingFiles = 0
+	}
 	quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
 		ID:            workspaceId,
-		IncomingFiles: 1,
+		IncomingFiles: incomingFiles,
 		IncomingBytes: uploadedSize,
 	})
 	if err != nil {
@@ -492,27 +477,28 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 		return nil, err
 	}
 
-	file, err := txq.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
-		ID:          upload.StorageMapping,
-		WorkspaceID: workspaceId,
-		UploadedBy:  upload.OwnerID,
-		FileName:    upload.FileName,
-		FileType:    upload.FileType,
-		Size:        uploadedSize,
-		Md5Checksum: sql.NullString{Valid: checksum != "", String: checksum},
-		Path:        wsNormPath(upload.Path),
-	})
+	file, err := publishWorkspaceFileVersion(
+		ctx,
+		txq,
+		existingFile,
+		workspaceId,
+		upload.OwnerID,
+		upload.FileName,
+		wsNormPath(upload.Path),
+		upload.FileType,
+		uploadedSize,
+		checksum,
+		upload.StorageMapping,
+	)
 	if err != nil {
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "file insert failure")
-		if isUniqueWorkspaceFileViolation(err) {
-			return nil, storagetypes.ErrFileAlreadyExists
-		}
 		return nil, err
 	}
 
-	if _, err := txq.CompleteFileUpload(ctx, sqlc.CompleteFileUploadParams{
-		ID:           upload.ID,
-		UploadedSize: uploadedSize,
+	if _, err := txq.CompleteFileUploadWithVersion(ctx, sqlc.CompleteFileUploadWithVersionParams{
+		ID:              upload.ID,
+		UploadedSize:    uploadedSize,
+		ResultVersionID: uuid.NullUUID{UUID: upload.StorageMapping, Valid: true},
 	}); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			_ = tx.Rollback()
@@ -522,17 +508,9 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 			if refreshErr == nil && refreshed.WorkspaceID.Valid && refreshed.WorkspaceID.UUID == workspaceId {
 				switch refreshed.Status {
 				case "completed":
-					fileRow, fileErr := w.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
-						ID:          refreshed.StorageMapping,
-						WorkspaceID: workspaceId,
-					})
-					if fileErr == nil {
-						return &filedata.CompleteUploadResult{
-							UploadId:    refreshed.ID.String(),
-							FileName:    fileRow.FileName,
-							Md5Checksum: fileRow.Md5Checksum.String,
-							Size:        fileRow.Size,
-						}, nil
+					result, resultErr := w.completedWorkspaceUploadResult(ctx, workspaceId, refreshed)
+					if resultErr == nil {
+						return result, nil
 					}
 				case "aborted", "failed":
 					w.cleanupCompletedWorkspaceMultipartObject(ctx, workspaceId, upload, bucket, "upload completion closed")
@@ -573,6 +551,126 @@ func (w *workspaceFileService) cleanupCompletedWorkspaceMultipartObject(ctx cont
 	if delErr := w.storage.DeleteObjectFromBucket(ctx, workspaceUploadObjectKey(workspaceId, upload.StorageMapping), bucket); delErr != nil {
 		logger.FromContext(ctx).Errorw("error deleting completed workspace multipart object after failure", "upload_id", upload.ID, "reason", reason, "object", workspaceUploadObjectKey(workspaceId, upload.StorageMapping), "error", delErr)
 	}
+}
+
+func (w *workspaceFileService) completedWorkspaceUploadResult(ctx context.Context, workspaceId uuid.UUID, upload sqlc.FileUpload) (*filedata.CompleteUploadResult, error) {
+	if upload.ResultVersionID.Valid {
+		version, err := w.queries.GetWorkspaceFileVersionByID(ctx, upload.ResultVersionID.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if !version.WorkspaceFileID.Valid {
+			return nil, fmt.Errorf("published version is not a workspace version")
+		}
+		file, err := w.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
+			ID:          version.WorkspaceFileID.UUID,
+			WorkspaceID: workspaceId,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &filedata.CompleteUploadResult{
+			UploadId:    upload.ID.String(),
+			FileName:    file.FileName,
+			Md5Checksum: version.Checksum.String,
+			Size:        version.Size,
+		}, nil
+	}
+
+	// Backward compatibility for uploads completed before version persistence.
+	file, err := w.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
+		ID:          upload.StorageMapping,
+		WorkspaceID: workspaceId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &filedata.CompleteUploadResult{
+		UploadId:    upload.ID.String(),
+		FileName:    file.FileName,
+		Md5Checksum: file.Md5Checksum.String,
+		Size:        file.Size,
+	}, nil
+}
+
+// publishWorkspaceFileVersion appends an immutable version while the caller
+// holds the workspace lock.
+func publishWorkspaceFileVersion(
+	ctx context.Context,
+	queries *sqlc.Queries,
+	existing sqlc.WorkspaceFile,
+	workspaceID uuid.UUID,
+	uploaderID uuid.UUID,
+	fileName string,
+	path string,
+	fileType sql.NullString,
+	size int64,
+	checksum string,
+	versionID uuid.UUID,
+) (sqlc.WorkspaceFile, error) {
+	checksumValue := sql.NullString{String: checksum, Valid: strings.TrimSpace(checksum) != ""}
+	version := sqlc.InsertFileVersionParams{
+		ID:              versionID,
+		WorkspaceFileID: uuid.NullUUID{},
+		VersionNumber:   1,
+		StorageKey:      workspaceUploadObjectKey(workspaceID, versionID),
+		Size:            size,
+		MimeType:        fileType,
+		Checksum:        checksumValue,
+		CreatedBy:       uuid.NullUUID{UUID: uploaderID, Valid: true},
+		SourceVersionID: uuid.NullUUID{},
+		Comment:         sql.NullString{},
+		IsCurrent:       true,
+	}
+
+	if existing.ID == uuid.Nil {
+		file, err := queries.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
+			ID:          uuid.New(),
+			WorkspaceID: workspaceID,
+			UploadedBy:  uploaderID,
+			FileName:    fileName,
+			FileType:    fileType,
+			Size:        size,
+			Md5Checksum: checksumValue,
+			Path:        path,
+		})
+		if err != nil {
+			return sqlc.WorkspaceFile{}, err
+		}
+		version.WorkspaceFileID = uuid.NullUUID{UUID: file.ID, Valid: true}
+		if _, err := queries.InsertFileVersion(ctx, version); err != nil {
+			return sqlc.WorkspaceFile{}, err
+		}
+		return file, nil
+	}
+
+	current, err := queries.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: existing.ID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return sqlc.WorkspaceFile{}, err
+	}
+	version.WorkspaceFileID = uuid.NullUUID{UUID: existing.ID, Valid: true}
+	if err == nil {
+		version.VersionNumber = current.VersionNumber + 1
+	}
+	if err := queries.ClearCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: existing.ID, Valid: true}); err != nil {
+		return sqlc.WorkspaceFile{}, err
+	}
+	if _, err := queries.InsertFileVersion(ctx, version); err != nil {
+		return sqlc.WorkspaceFile{}, err
+	}
+	if err := queries.UpdateWorkspaceFileCurrentContent(ctx, sqlc.UpdateWorkspaceFileCurrentContentParams{
+		ID:          existing.ID,
+		WorkspaceID: workspaceID,
+		FileType:    fileType,
+		Size:        size,
+		Md5Checksum: checksumValue,
+	}); err != nil {
+		return sqlc.WorkspaceFile{}, err
+	}
+	existing.FileType = fileType
+	existing.Size = size
+	existing.Md5Checksum = checksumValue
+	return existing, nil
 }
 
 // wsChildFolder returns the immediate child folder name at targetPath that
@@ -707,8 +805,14 @@ func (w *workspaceFileService) GetWorkspaceFileDownloadInfo(ctx context.Context,
 		}
 		return nil, err
 	}
+	objectKey := workspaceUploadObjectKey(workspaceId, fileId)
+	if version, versionErr := w.queries.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileId, Valid: true}); versionErr == nil {
+		objectKey = version.StorageKey
+	} else if !errors.Is(versionErr, sql.ErrNoRows) {
+		return nil, versionErr
+	}
 	return &WorkspaceFileDownloadInfo{
-		ObjectKey: workspaceId.String() + "/" + fileId.String(),
+		ObjectKey: objectKey,
 		FileName:  row.FileName,
 		Bucket:    w.storage.GetBucketBaseName(),
 	}, nil
@@ -744,9 +848,8 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			contentType = http.DetectContentType(buf)
 		}
 
-		// Generate the file ID here; it becomes the S3 object key.
-		fileID := uuid.New()
-		objectKey := workspaceUploadObjectKey(workspaceId, fileID)
+		versionID := uuid.New()
+		objectKey := workspaceUploadObjectKey(workspaceId, versionID)
 
 		putResult, err := w.storage.PutObject(ctx, bucket, objectKey, f.MultipartFile, f.RequestHeaders.Size, contentType)
 		if err != nil {
@@ -777,9 +880,25 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			cleanupObject("quota lock failure")
 			return nil, err
 		}
+		existingFile, err := txq.LockWorkspaceFileByName(ctx, sqlc.LockWorkspaceFileByNameParams{
+			WorkspaceID: workspaceId,
+			Path:        path,
+			FileName:    fileName,
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			cleanupObject("file lock failure")
+			return nil, err
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			existingFile = sqlc.WorkspaceFile{}
+		}
+		incomingFiles := int64(1)
+		if existingFile.ID != uuid.Nil {
+			incomingFiles = 0
+		}
 		quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
 			ID:            workspaceId,
-			IncomingFiles: 1,
+			IncomingFiles: incomingFiles,
 			IncomingBytes: putResult.Size,
 		})
 		if err != nil {
@@ -791,16 +910,19 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			return nil, err
 		}
 
-		row, err := txq.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
-			ID:          fileID,
-			WorkspaceID: workspaceId,
-			UploadedBy:  uploaderID,
-			FileName:    fileName,
-			FileType:    sql.NullString{Valid: true, String: putResult.ContentType},
-			Size:        putResult.Size,
-			Md5Checksum: sql.NullString{Valid: true, String: putResult.MD5},
-			Path:        path,
-		})
+		row, err := publishWorkspaceFileVersion(
+			ctx,
+			txq,
+			existingFile,
+			workspaceId,
+			uploaderID,
+			fileName,
+			path,
+			sql.NullString{Valid: true, String: putResult.ContentType},
+			putResult.Size,
+			putResult.MD5,
+			versionID,
+		)
 		if err != nil {
 			cleanupObject("DB insert failed")
 			return nil, err
@@ -867,9 +989,14 @@ func (w *workspaceFileService) RemoveWorkspaceFile(ctx context.Context, workspac
 	}
 
 	bucket := w.storage.GetBucketBaseName()
-	objectKey := workspaceUploadObjectKey(workspaceId, fileId)
-	if err := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); err != nil {
-		return fmt.Errorf("deleting workspace object from storage: %w", err)
+	keys, err := w.workspaceVersionStorageKeys(ctx, workspaceId, fileId)
+	if err != nil {
+		return err
+	}
+	for _, objectKey := range keys {
+		if err := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); err != nil {
+			return fmt.Errorf("deleting workspace object from storage: %w", err)
+		}
 	}
 
 	return w.queries.DeleteWorkspaceFileById(ctx, sqlc.DeleteWorkspaceFileByIdParams{
@@ -914,9 +1041,14 @@ func (w *workspaceFileService) RemoveWorkspaceFolder(ctx context.Context, worksp
 			if callerRole == "editor" && f.UploadedBy != callerID {
 				return ErrWsForbidden
 			}
-			objectKey := workspaceId.String() + "/" + f.ID.String()
-			if err := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); err != nil {
-				return fmt.Errorf("deleting workspace object %q from storage: %w", objectKey, err)
+			keys, keyErr := w.workspaceVersionStorageKeys(ctx, workspaceId, f.ID)
+			if keyErr != nil {
+				return keyErr
+			}
+			for _, objectKey := range keys {
+				if err := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); err != nil {
+					return fmt.Errorf("deleting workspace object %q from storage: %w", objectKey, err)
+				}
 			}
 		}
 	}
@@ -935,6 +1067,18 @@ func (w *workspaceFileService) RemoveWorkspaceFolder(ctx context.Context, worksp
 	return w.queries.DeleteWorkspaceFileById(ctx, sqlc.DeleteWorkspaceFileByIdParams{
 		ID: placeholder.ID, WorkspaceID: workspaceId,
 	})
+}
+
+func (w *workspaceFileService) workspaceVersionStorageKeys(ctx context.Context, workspaceId, fileId uuid.UUID) ([]string, error) {
+	keys, err := w.queries.ListWorkspaceFileVersionStorageKeys(ctx, uuid.NullUUID{UUID: fileId, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		// Compatibility for a file created before the version table was backfilled.
+		keys = []string{workspaceUploadObjectKey(workspaceId, fileId)}
+	}
+	return keys, nil
 }
 
 func (w *workspaceFileService) MoveWorkspaceFile(ctx context.Context, workspaceId, fileId uuid.UUID, destination string, callerID uuid.UUID, callerRole string) error {

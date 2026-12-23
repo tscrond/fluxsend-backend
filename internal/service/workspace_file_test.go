@@ -24,6 +24,45 @@ import (
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 )
 
+func workspaceFileVersionRows(versionID, fileID uuid.UUID, versionNumber int32, storageKey string, size int64, checksum string, current bool, createdAt time.Time) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "personal_file_id", "workspace_file_id", "version_number", "storage_key",
+		"size", "mime_type", "checksum", "created_by", "created_at", "source_version_id",
+		"comment", "is_current",
+	}).AddRow(
+		versionID,
+		sql.NullInt32{},
+		uuid.NullUUID{UUID: fileID, Valid: true},
+		versionNumber,
+		storageKey,
+		size,
+		sql.NullString{String: "text/plain", Valid: true},
+		sql.NullString{String: checksum, Valid: checksum != ""},
+		uuid.NullUUID{},
+		createdAt,
+		uuid.NullUUID{},
+		sql.NullString{},
+		current,
+	)
+}
+
+func workspaceFileRows(file sqlc.WorkspaceFile) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "workspace_id", "uploaded_by", "file_name", "file_type", "size",
+		"md5_checksum", "path", "created_at",
+	}).AddRow(
+		file.ID,
+		file.WorkspaceID,
+		file.UploadedBy,
+		file.FileName,
+		file.FileType,
+		file.Size,
+		file.Md5Checksum,
+		file.Path,
+		file.CreatedAt,
+	)
+}
+
 // --- GetWorkspaceFilesTree ------------------------------------------------
 
 func TestWorkspaceFileService_GetWorkspaceFilesTree_HappyPath(t *testing.T) {
@@ -193,6 +232,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_RejectsQuotaAndCleansObject(t
 	mock.ExpectQuery("LockWorkspace").
 		WithArgs(wsID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("LockWorkspaceFileByName").
+		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
@@ -241,6 +282,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *t
 	mock.ExpectQuery("LockWorkspace").
 		WithArgs(wsID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("LockWorkspaceFileByName").
+		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("CheckWorkspaceResourceQuota").
 		WithArgs(wsID, int64(1), int64(5), int64(0), int64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
@@ -252,6 +295,8 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *t
 			uuid.New(), wsID, uploaderID, "doc.txt", sql.NullString{Valid: true, String: "text/plain"},
 			int64(5), sql.NullString{Valid: true, String: "md5"}, "/", time.Now(),
 		))
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WillReturnRows(workspaceFileVersionRows(uuid.New(), uuid.New(), 1, uuid.NewString(), 5, "md5", true, time.Now()))
 	mock.ExpectCommit().WillReturnError(commitErr)
 
 	_, err = svc.CreateWorkspaceFiles(context.Background(), wsID, []filedata.WorkspaceFileData{{
@@ -264,6 +309,108 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *t
 	}})
 	require.ErrorIs(t, err, commitErr)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceFileService_CreateWorkspaceFiles_AppendsVersionToExistingFile(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	wsID := uuid.New()
+	uploaderID := uuid.New()
+	fileID := uuid.New()
+	now := time.Now()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceFileServiceWithRepository(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		stor,
+		repository,
+	)
+
+	stor.EXPECT().GetBucketBaseName().Return("ws-bucket")
+	var objectKey string
+	stor.EXPECT().PutObject(gomock.Any(), "ws-bucket", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, key string, _ io.Reader, _ int64, _ string) (*storagetypes.PutObjectResult, error) {
+			objectKey = key
+			return &storagetypes.PutObjectResult{MD5: "new-md5", Size: 5, ContentType: "text/plain"}, nil
+		})
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockWorkspace").
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery("LockWorkspaceFileByName").
+		WillReturnRows(workspaceFileRows(sqlc.WorkspaceFile{
+			ID:          fileID,
+			WorkspaceID: wsID,
+			UploadedBy:  uploaderID,
+			FileName:    "doc.txt",
+			FileType:    sql.NullString{String: "text/plain", Valid: true},
+			Size:        4,
+			Md5Checksum: sql.NullString{String: "old-md5", Valid: true},
+			Path:        "/",
+			CreatedAt:   now,
+		}))
+	mock.ExpectQuery("CheckWorkspaceResourceQuota").
+		WithArgs(wsID, int64(0), int64(5), int64(0), int64(0)).
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "folders_exceeded", "users_exceeded", "api_keys_exceeded"}).
+			AddRow(false, false, false, false, false))
+	mock.ExpectQuery("GetCurrentWorkspaceFileVersion").
+		WillReturnRows(workspaceFileVersionRows(uuid.New(), fileID, 1, wsID.String()+"/old", 4, "old-md5", true, now))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE file_versions\nSET is_current = false\nWHERE workspace_file_id = $1\n  AND is_current")).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WillReturnRows(workspaceFileVersionRows(uuid.New(), fileID, 2, objectKey, 5, "new-md5", true, now))
+	mock.ExpectExec("UPDATE workspace_files").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	_, err = svc.CreateWorkspaceFiles(context.Background(), wsID, []filedata.WorkspaceFileData{{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		Folder:         "/",
+		WorkspaceID:    wsID.String(),
+		UploaderUserID: uploaderID.String(),
+	}})
+	require.NoError(t, err)
+	assert.Contains(t, objectKey, wsID.String()+"/")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceFileService_CompleteWorkspaceUpload_RetryReturnsPublishedVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := mocks.NewMockQuerier(ctrl)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := NewWorkspaceFileService(zap.NewNop().Sugar(), q, stor)
+
+	workspaceID := uuid.New()
+	uploadID := uuid.New()
+	versionID := uuid.New()
+	fileID := uuid.New()
+	q.EXPECT().GetFileUploadById(gomock.Any(), uploadID).Return(sqlc.FileUpload{
+		ID:              uploadID,
+		WorkspaceID:     uuid.NullUUID{UUID: workspaceID, Valid: true},
+		Status:          "completed",
+		ResultVersionID: uuid.NullUUID{UUID: versionID, Valid: true},
+	}, nil)
+	q.EXPECT().GetWorkspaceFileVersionByID(gomock.Any(), versionID).Return(sqlc.FileVersion{
+		ID:              versionID,
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		Size:            19,
+		Checksum:        sql.NullString{String: "published", Valid: true},
+	}, nil)
+	q.EXPECT().GetWorkspaceFileById(gomock.Any(), sqlc.GetWorkspaceFileByIdParams{
+		ID: fileID, WorkspaceID: workspaceID,
+	}).Return(sqlc.WorkspaceFile{ID: fileID, FileName: "renamed.txt"}, nil)
+
+	result, err := svc.CompleteWorkspaceUpload(context.Background(), workspaceID, uploadID.String())
+	require.NoError(t, err)
+	assert.Equal(t, "renamed.txt", result.FileName)
+	assert.Equal(t, "published", result.Md5Checksum)
+	assert.Equal(t, int64(19), result.Size)
 }
 
 // --- CreateWorkspaceFolder ------------------------------------------------
@@ -333,6 +480,8 @@ func TestWorkspaceFileService_RemoveWorkspaceFile_Owner(t *testing.T) {
 		ID: fileID, WorkspaceID: wsID,
 	}).Return(sqlc.WorkspaceFile{ID: fileID, WorkspaceID: wsID, UploadedBy: ownerID}, nil)
 	stor.EXPECT().GetBucketBaseName().Return(bucket)
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), uuid.NullUUID{UUID: fileID, Valid: true}).
+		Return([]string{wsID.String() + "/" + fileID.String()}, nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+fileID.String(), bucket).Return(nil)
 	q.EXPECT().DeleteWorkspaceFileById(gomock.Any(), sqlc.DeleteWorkspaceFileByIdParams{
 		ID: fileID, WorkspaceID: wsID,
@@ -356,6 +505,8 @@ func TestWorkspaceFileService_RemoveWorkspaceFile_EditorOwnFile(t *testing.T) {
 	q.EXPECT().GetWorkspaceFileById(gomock.Any(), gomock.Any()).
 		Return(sqlc.WorkspaceFile{ID: fileID, UploadedBy: editorID}, nil)
 	stor.EXPECT().GetBucketBaseName().Return(bucket)
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{wsID.String() + "/" + fileID.String()}, nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), bucket).Return(nil)
 	q.EXPECT().DeleteWorkspaceFileById(gomock.Any(), gomock.Any()).Return(nil)
 
@@ -426,6 +577,7 @@ func TestWorkspaceFileService_RemoveWorkspaceFile_StorageErrorKeepsRow(t *testin
 	q.EXPECT().GetWorkspaceFileById(gomock.Any(), gomock.Any()).
 		Return(sqlc.WorkspaceFile{ID: fileID, UploadedBy: ownerID}, nil)
 	stor.EXPECT().GetBucketBaseName().Return("ws-bucket")
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), gomock.Any()).Return(nil, nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), "ws-bucket").Return(storageErr)
 	// No DeleteWorkspaceFileById expectation: the row must survive a failed object delete.
 
@@ -458,6 +610,7 @@ func TestWorkspaceFileService_RemoveWorkspaceFolder_ScopesToExactPrefix(t *testi
 		{ID: siblingID, Path: "/axb", FileType: sql.NullString{Valid: true, String: "application/pdf"}, UploadedBy: ownerID},
 	}, nil)
 	stor.EXPECT().GetBucketBaseName().Return(bucket)
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), gomock.Any()).Return(nil, nil).Times(2)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+insideID.String(), bucket).Return(nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+nestedID.String(), bucket).Return(nil)
 	q.EXPECT().DeleteWorkspaceFilesByPath(gomock.Any(), sqlc.DeleteWorkspaceFilesByPathParams{
@@ -497,6 +650,7 @@ func TestWorkspaceFileService_RemoveWorkspaceFolder_ScopesPercentPrefix(t *testi
 		{ID: siblingID, Path: "/axyb/sub", FileType: sql.NullString{Valid: true, String: "application/pdf"}, UploadedBy: ownerID},
 	}, nil)
 	stor.EXPECT().GetBucketBaseName().Return(bucket)
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), gomock.Any()).Return(nil, nil).Times(2)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+insideID.String(), bucket).Return(nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+nestedID.String(), bucket).Return(nil)
 	q.EXPECT().DeleteWorkspaceFilesByPath(gomock.Any(), sqlc.DeleteWorkspaceFilesByPathParams{
@@ -529,6 +683,7 @@ func TestWorkspaceFileService_RemoveWorkspaceFolder_StorageErrorKeepsRows(t *tes
 		{ID: uuid.New(), Path: "/a_b", FileType: sql.NullString{Valid: true, String: "application/pdf"}},
 	}, nil)
 	stor.EXPECT().GetBucketBaseName().Return("ws-bucket")
+	q.EXPECT().ListWorkspaceFileVersionStorageKeys(gomock.Any(), gomock.Any()).Return(nil, nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), "ws-bucket").Return(storageErr)
 	// No DeleteWorkspaceFiles* expectations: rows must survive failed cleanup.
 
@@ -610,6 +765,8 @@ func TestWorkspaceFileService_GetWorkspaceFileDownloadInfo_HappyPath(t *testing.
 		FileName:    "design.fig",
 		FileType:    sql.NullString{Valid: true, String: "application/octet-stream"},
 	}, nil)
+	q.EXPECT().GetCurrentWorkspaceFileVersion(gomock.Any(), uuid.NullUUID{UUID: fileID, Valid: true}).
+		Return(sqlc.FileVersion{StorageKey: wsID.String() + "/" + fileID.String()}, nil)
 	stor.EXPECT().GetBucketBaseName().Return(bucket)
 
 	info, err := svc.GetWorkspaceFileDownloadInfo(context.Background(), wsID, fileID)
