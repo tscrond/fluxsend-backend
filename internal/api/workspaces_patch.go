@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"github.com/tscrond/fluxsend-backend/internal/service"
 	pkg "github.com/tscrond/fluxsend-backend/pkg"
 )
 
@@ -163,6 +164,14 @@ func (s *CoreHandlers) changeMemberRole(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := s.workspaces.UpdateMemberRole(r.Context(), workspaceID, targetUserID, body.Role); err != nil {
+		if errors.Is(err, service.ErrLastWorkspaceOwner) {
+			pkg.WriteJSONResponse(w, http.StatusConflict, "", "cannot_demote_last_owner")
+			return
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			pkg.WriteJSONResponse(w, http.StatusNotFound, "", "target_member_not_found")
+			return
+		}
 		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
 		return
 	}

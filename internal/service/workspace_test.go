@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -551,20 +552,108 @@ func TestWorkspaceService_GetUserWorkspaceRole_HappyPath(t *testing.T) {
 // --- UpdateMemberRole ----------------------------------------------------
 
 func TestWorkspaceService_UpdateMemberRole_HappyPath(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	q := mocks.NewMockQuerier(ctrl)
-	repo := mocks.NewMockRepository(ctrl)
-	svc := newWsSvc(q, repo, mocks.NewMockObjectStorage(ctrl))
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
 
 	wsID := uuid.New()
 	userID := uuid.New()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
 
-	q.EXPECT().UpdateWorkspaceMemberRole(gomock.Any(), sqlc.UpdateWorkspaceMemberRoleParams{
-		WorkspaceID: wsID, UserID: userID, Role: "admin",
-	}).Return(nil)
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM workspaces\nWHERE id = $1\nFOR UPDATE\n")).
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT role FROM workspace_members\nWHERE workspace_id = $1 AND user_id = $2\n")).
+		WithArgs(wsID, userID).
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("admin"))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE workspace_members\nSET role = $1\nWHERE workspace_id = $2 AND user_id = $3")).
+		WithArgs("viewer", wsID, userID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
-	err := svc.UpdateMemberRole(context.Background(), wsID, userID, "admin")
+	err = svc.UpdateMemberRole(context.Background(), wsID, userID, "viewer")
 	assert.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceService_UpdateMemberRole_RejectsLastOwner(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
+
+	wsID := uuid.New()
+	userID := uuid.New()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM workspaces\nWHERE id = $1\nFOR UPDATE\n")).
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT role FROM workspace_members\nWHERE workspace_id = $1 AND user_id = $2\n")).
+		WithArgs(wsID, userID).
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("owner"))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*) FROM workspace_members\nWHERE workspace_id = $1 AND role = 'owner'\n")).
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
+	mock.ExpectRollback()
+
+	err = svc.UpdateMemberRole(context.Background(), wsID, userID, "admin")
+	assert.ErrorIs(t, err, ErrLastWorkspaceOwner)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkspaceService_UpdateMemberRole_AllowsOwnerWithAnotherOwner(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
+
+	wsID := uuid.New()
+	userID := uuid.New()
+	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
+	svc := NewWorkspaceService(
+		zap.NewNop().Sugar(),
+		repository.Queries(),
+		repository,
+		mocks.NewMockObjectStorage(gomock.NewController(t)),
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM workspaces\nWHERE id = $1\nFOR UPDATE\n")).
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(wsID))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT role FROM workspace_members\nWHERE workspace_id = $1 AND user_id = $2\n")).
+		WithArgs(wsID, userID).
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("owner"))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*) FROM workspace_members\nWHERE workspace_id = $1 AND role = 'owner'\n")).
+		WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(2)))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE workspace_members\nSET role = $1\nWHERE workspace_id = $2 AND user_id = $3")).
+		WithArgs("admin", wsID, userID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err = svc.UpdateMemberRole(context.Background(), wsID, userID, "admin")
+	assert.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 // --- DeleteWorkspaceInvite -----------------------------------------------

@@ -779,3 +779,35 @@ func TestCreateWorkspace_HappyPath(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestChangeMemberRole_RejectsLastOwnerDemotion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+
+	callerID := uuid.New()
+	targetID := callerID
+	workspaceID := uuid.New()
+
+	deps.workspaces.EXPECT().
+		GetUserWorkspaceRole(gomock.Any(), callerID, workspaceID).
+		Return("owner", nil).
+		Times(2)
+	deps.workspaces.EXPECT().
+		UpdateMemberRole(gomock.Any(), workspaceID, targetID, "admin").
+		Return(service.ErrLastWorkspaceOwner)
+
+	payload, _ := json.Marshal(map[string]string{
+		"workspace_id": workspaceID.String(),
+		"user_id":      targetID.String(),
+		"role":         "admin",
+	})
+	req := httptest.NewRequest(http.MethodPatch, "/workspaces/members/role", bytes.NewBuffer(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req = injectAuth(req, "owner@example.com", callerID.String(), defaultPlan(uuid.NewString()))
+
+	w := httptest.NewRecorder()
+	srv.changeMemberRole(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.JSONEq(t, `{"status":409,"response":"cannot_demote_last_owner"}`, w.Body.String())
+}

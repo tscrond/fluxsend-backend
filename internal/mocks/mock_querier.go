@@ -283,6 +283,21 @@ func (mr *MockQuerierMockRecorder) CountUnseenShares(ctx, sharedFor any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountUnseenShares", reflect.TypeOf((*MockQuerier)(nil).CountUnseenShares), ctx, sharedFor)
 }
 
+// CountWorkspaceOwners mocks base method.
+func (m *MockQuerier) CountWorkspaceOwners(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountWorkspaceOwners", ctx, workspaceID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountWorkspaceOwners indicates an expected call of CountWorkspaceOwners.
+func (mr *MockQuerierMockRecorder) CountWorkspaceOwners(ctx, workspaceID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountWorkspaceOwners", reflect.TypeOf((*MockQuerier)(nil).CountWorkspaceOwners), ctx, workspaceID)
+}
+
 // CreateAPIKey mocks base method.
 func (m *MockQuerier) CreateAPIKey(ctx context.Context, arg sqlc.CreateAPIKeyParams) (sqlc.ApiKey, error) {
 	m.ctrl.T.Helper()
