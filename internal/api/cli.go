@@ -100,6 +100,7 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	r.Handle("/files/delete/batch", applyRouteMiddleware(s.deleteFilesBatch, privateDelete))
 	r.Get("/files/{checksum}/note", applyRouteMiddleware(s.getFileNotes, privateRead).ServeHTTP)
 	r.Put("/files/{checksum}/note", applyRouteMiddleware(s.editFileNotes, privateWrite).ServeHTTP)
+	r.Method(http.MethodDelete, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deletePersonalFileVersion, privateDelete))
 
 	r.Get("/folders", applyRouteMiddleware(s.getFolders, privateRead).ServeHTTP)
 	r.Delete("/folders", applyRouteMiddleware(s.deleteFolder, privateDelete).ServeHTTP)
@@ -143,6 +144,7 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/{workspace_id}/files/move", applyRouteMiddleware(s.moveWorkspaceFile, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/files/folder/move", applyRouteMiddleware(s.moveWorkspaceFolder, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/files/download", applyRouteMiddleware(s.downloadWorkspaceFile, workspaceFilesRead))
+	r.Method(http.MethodDelete, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deleteWorkspaceFileVersion, workspaceFilesDelete))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, workspaceRead))
 }
 

@@ -36,6 +36,7 @@ type CoreHandlers struct {
 	users          service.UserService
 	workspaces     service.WorkspaceService
 	workspaceFiles service.WorkspaceFileService
+	versions       service.FileVersionService
 	apiKeys        service.APIKeyService
 	passwordAuth   service.PasswordAuthService
 }
@@ -61,6 +62,7 @@ type CoreHandlersDependencies struct {
 	Users            service.UserService
 	Workspaces       service.WorkspaceService
 	WorkspaceFiles   service.WorkspaceFileService
+	Versions         service.FileVersionService
 	ApiKeys          service.APIKeyService
 	PasswordAuth     service.PasswordAuthService
 }
@@ -91,6 +93,7 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 		users:            deps.Users,
 		workspaces:       deps.Workspaces,
 		workspaceFiles:   deps.WorkspaceFiles,
+		versions:         deps.Versions,
 		apiKeys:          deps.ApiKeys,
 		passwordAuth:     deps.PasswordAuth,
 	}
@@ -124,6 +127,7 @@ func (s *CoreHandlers) registerFileRoutes(r chi.Router, protected routeMiddlewar
 	r.Handle("/files/delete", applyRouteMiddleware(s.deleteFile, protected))
 	r.Handle("/files/delete/batch", applyRouteMiddleware(s.deleteFilesBatch, protected))
 	r.Handle("/files/{checksum}/note", applyRouteMiddleware(s.fileNotesHandler, protected))
+	r.Method(http.MethodDelete, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deletePersonalFileVersion, protected))
 
 	r.Handle("/folders", applyRouteMiddleware(s.foldersHandler, protected))
 	r.Handle("/folders/move", applyRouteMiddleware(s.moveFolder, protected))
@@ -156,6 +160,7 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/{workspace_id}/files/move", applyRouteMiddleware(s.moveWorkspaceFile, protected))
 	r.Handle("/workspaces/{workspace_id}/files/folder/move", applyRouteMiddleware(s.moveWorkspaceFolder, protected))
 	r.Handle("/workspaces/{workspace_id}/files/download", applyRouteMiddleware(s.downloadWorkspaceFile, protected))
+	r.Method(http.MethodDelete, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deleteWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
 }
 

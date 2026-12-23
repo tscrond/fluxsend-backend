@@ -37,6 +37,7 @@ type testDeps struct {
 	workspaces *apimocks.MockWorkspaceService
 	users      *apimocks.MockUserService
 	wsFiles    *apimocks.MockWorkspaceFileService
+	versions   *apimocks.MockFileVersionService
 	apiKeys    *apimocks.MockAPIKeyService
 	repo       *mocks.MockRepository
 	stor       *mocks.MockObjectStorage
@@ -49,6 +50,7 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		versions:   apimocks.NewMockFileVersionService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -64,6 +66,7 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 			Users:          deps.users,
 			Workspaces:     deps.workspaces,
 			WorkspaceFiles: deps.wsFiles,
+			Versions:       deps.versions,
 			ApiKeys:        deps.apiKeys,
 		},
 	})
@@ -77,6 +80,7 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		versions:   apimocks.NewMockFileVersionService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -92,6 +96,7 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 			Users:          deps.users,
 			Workspaces:     deps.workspaces,
 			WorkspaceFiles: deps.wsFiles,
+			Versions:       deps.versions,
 			ApiKeys:        deps.apiKeys,
 		},
 	})
