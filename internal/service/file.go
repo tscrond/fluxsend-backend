@@ -341,8 +341,9 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		return nil, err
 	}
 	quota, err := txq.CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
-		OwnerID: upload.OwnerID,
-		Size:    uploadedSize,
+		ID:       upload.OwnerID,
+		Size:     uploadedSize,
+		FileName: upload.FileName,
 	})
 	if err != nil {
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota check failure")
@@ -572,8 +573,9 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 		return err
 	}
 	quota, err := txq.CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
-		OwnerID: fd.OwnerUserID,
-		Size:    result.Size,
+		ID:       fd.OwnerUserID,
+		Size:     result.Size,
+		FileName: fileName,
 	})
 	if err != nil {
 		cleanupObject("quota check failure")

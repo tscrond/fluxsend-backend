@@ -92,8 +92,12 @@ func (s *CoreHandlers) uploadInitHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	userUUID := uuid.MustParse(authUserWithPlan.AuthorizedUserInfo.UserID)
+	fileName := req.Filename
+	if req.Folder != "" {
+		fileName = req.Folder + "/" + req.Filename
+	}
 	// enforce plan limits on uploads
-	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), userUUID, authUserWithPlan.UserPlan, req.Size); err != nil {
+	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), userUUID, authUserWithPlan.UserPlan, fileName, req.Size); err != nil {
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			s.metrics.RecordUploadSession("private", "failed")
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
@@ -381,7 +385,11 @@ func (s *CoreHandlers) uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	fileData.OwnerUserID = uuid.MustParse(userUUID)
 
-	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), uuid.MustParse(userUUID), userPlan, header.Size); err != nil {
+	fileName := header.Filename
+	if folder != "" {
+		fileName = folder + "/" + header.Filename
+	}
+	if exceedInfo, err := s.validateClassicUploadPlan(r.Context(), uuid.MustParse(userUUID), userPlan, fileName, header.Size); err != nil {
 		if errors.Is(err, ErrFileLimitExceeded) || errors.Is(err, ErrStorageQuotaExceeded) || errors.Is(err, ErrDailyUploadLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {

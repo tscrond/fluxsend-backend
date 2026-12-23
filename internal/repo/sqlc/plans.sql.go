@@ -68,18 +68,23 @@ const checkUploadQuota = `-- name: CheckUploadQuota :one
 WITH usage AS (
     SELECT
         COUNT(*)                            AS file_count,
-        COALESCE(SUM(size), 0)              AS total_bytes,
         COUNT(*) FILTER (
             WHERE created_at >= NOW() - INTERVAL '1 day'
         )                                   AS files_today
     FROM files
-    WHERE owner_id = $1
+    WHERE files.owner_id = $1
+),
+storage_usage AS (
+    SELECT COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes
+    FROM file_versions fv
+    JOIN files f ON f.id = fv.personal_file_id
+    WHERE f.owner_id = $1
 )
 SELECT
     (u.file_count    >= p.max_files)              AS files_exceeded,
-    (u.total_bytes   >= p.max_total_storage_bytes) AS storage_exceeded,
+    (s.total_bytes   >= p.max_total_storage_bytes) AS storage_exceeded,
     (u.files_today   >= p.max_files_sent_per_day)  AS daily_exceeded
-FROM usage u, plans p
+FROM usage u, storage_usage s, plans p
 WHERE p.id = $2
 `
 
@@ -102,41 +107,74 @@ func (q *Queries) CheckUploadQuota(ctx context.Context, arg CheckUploadQuotaPara
 }
 
 const checkUploadQuotaIncoming = `-- name: CheckUploadQuotaIncoming :one
+WITH file_exists AS (
+    SELECT EXISTS (
+        SELECT 1
+        FROM files
+        WHERE files.owner_id = $1
+          AND files.file_name = $3
+    ) AS exists
+),
+usage AS (
+    SELECT
+        COUNT(*)                                                        AS file_count,
+        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '1 day') AS files_today
+    FROM files
+    WHERE files.owner_id = $1
+),
+storage_usage AS (
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT                              AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
+    FROM file_versions fv
+    JOIN files f ON f.id = fv.personal_file_id
+    WHERE f.owner_id = $1
+)
 SELECT
     (
-        (SELECT COUNT(*) FROM files WHERE files.owner_id = $1) + 1
+        u.file_count + CASE WHEN fe.exists THEN 0 ELSE 1 END
     ) > p.max_files AS files_exceeded,
+    (s.total_bytes + $2::BIGINT) > p.max_total_storage_bytes AS storage_exceeded,
     (
-        (SELECT COALESCE(SUM(files.size), 0) FROM files WHERE files.owner_id = $1) + $2::BIGINT
-    ) > p.max_total_storage_bytes AS storage_exceeded,
-    (
-        (
-            SELECT COUNT(*)
-            FROM files
-            WHERE files.owner_id = $1
-              AND files.created_at >= NOW() - INTERVAL '1 day'
-        ) + 1
-    ) > p.max_files_sent_per_day AS daily_exceeded
+        u.files_today + CASE WHEN fe.exists THEN 0 ELSE 1 END
+    ) > p.max_files_sent_per_day AS daily_exceeded,
+    s.current_bytes,
+    (s.total_bytes - s.current_bytes)::BIGINT AS history_bytes,
+    s.total_bytes
 FROM users usr
 JOIN plans p ON p.id = usr.plan_id
+JOIN usage u ON true
+JOIN storage_usage s ON true
+JOIN file_exists fe ON true
 WHERE usr.id = $1
 `
 
 type CheckUploadQuotaIncomingParams struct {
-	OwnerID uuid.UUID `json:"owner_id"`
-	Size    int64     `json:"size"`
+	ID       uuid.UUID `json:"id"`
+	Size     int64     `json:"size"`
+	FileName string    `json:"file_name"`
 }
 
 type CheckUploadQuotaIncomingRow struct {
-	FilesExceeded   bool `json:"files_exceeded"`
-	StorageExceeded bool `json:"storage_exceeded"`
-	DailyExceeded   bool `json:"daily_exceeded"`
+	FilesExceeded   bool  `json:"files_exceeded"`
+	StorageExceeded bool  `json:"storage_exceeded"`
+	DailyExceeded   bool  `json:"daily_exceeded"`
+	CurrentBytes    int64 `json:"current_bytes"`
+	HistoryBytes    int64 `json:"history_bytes"`
+	TotalBytes      int64 `json:"total_bytes"`
 }
 
 func (q *Queries) CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQuotaIncomingParams) (CheckUploadQuotaIncomingRow, error) {
-	row := q.db.QueryRowContext(ctx, checkUploadQuotaIncoming, arg.OwnerID, arg.Size)
+	row := q.db.QueryRowContext(ctx, checkUploadQuotaIncoming, arg.ID, arg.Size, arg.FileName)
 	var i CheckUploadQuotaIncomingRow
-	err := row.Scan(&i.FilesExceeded, &i.StorageExceeded, &i.DailyExceeded)
+	err := row.Scan(
+		&i.FilesExceeded,
+		&i.StorageExceeded,
+		&i.DailyExceeded,
+		&i.CurrentBytes,
+		&i.HistoryBytes,
+		&i.TotalBytes,
+	)
 	return i, err
 }
 
@@ -403,12 +441,17 @@ const getUserStats = `-- name: GetUserStats :one
 WITH file_usage AS (
     SELECT
         COUNT(*)                                                              AS total_files,
-        COALESCE(SUM(size), 0)::BIGINT                                        AS total_bytes,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '1 day')       AS files_today,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')      AS files_last_7d,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')     AS files_last_30d
     FROM files
     WHERE files.owner_id = $1
+),
+storage_usage AS (
+    SELECT COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes
+    FROM file_versions fv
+    JOIN files f ON f.id = fv.personal_file_id
+    WHERE f.owner_id = $1
 ),
 share_usage AS (
     SELECT
@@ -443,7 +486,7 @@ workspace_api_key_usage AS (
 )
 SELECT
     f.total_files,
-    f.total_bytes,
+    su.total_bytes,
     f.files_today,
     f.files_last_7d,
     f.files_last_30d,
@@ -455,7 +498,7 @@ SELECT
     r.total_received,
     w.owned_workspaces,
     wk.workspace_api_keys_used
-FROM file_usage f, share_usage s, received_usage r, workspace_usage w, workspace_api_key_usage wk
+FROM file_usage f, storage_usage su, share_usage s, received_usage r, workspace_usage w, workspace_api_key_usage wk
 `
 
 type GetUserStatsRow struct {
