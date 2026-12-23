@@ -83,8 +83,8 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	privateDelete := s.cliProtected(scope.PrivateFilesDelete, routeDomainPrivate, false)
 	privateShare := s.cliProtected(scope.PrivateFilesShare, routeDomainPrivate, false)
 
-	r.Handle("/files/upload", applyRouteMiddleware(s.uploadHandler, privateWrite))
-	r.Handle("/files/uploads", applyRouteMiddleware(s.uploadInitHandler, privateWrite))
+	r.Handle("/files/upload", applyRouteMiddleware(s.uploadHandler, privateWrite, s.ensureUploadBucket))
+	r.Handle("/files/uploads", applyRouteMiddleware(s.uploadInitHandler, privateWrite, s.ensureUploadBucket))
 	r.Handle("/files/uploads/{upload_id}", applyRouteMiddleware(s.abortUploadHandler, privateWrite))
 	r.Handle("/files/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.uploadPartHandler, privateWrite))
 	r.Handle("/files/uploads/{upload_id}/complete", applyRouteMiddleware(s.completeUploadHandler, privateWrite))
@@ -132,8 +132,8 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/members/role", applyRouteMiddleware(s.changeMemberRole, workspaceMembersManage))
 
 	r.Handle("/workspaces/{workspace_id}/files/tree", applyRouteMiddleware(s.getWorkspaceFilesTree, workspaceFilesRead))
-	r.Handle("/workspaces/{workspace_id}/files/upload", applyRouteMiddleware(s.uploadWorkspaceFile, workspaceFilesWrite))
-	r.Handle("/workspaces/{workspace_id}/files/uploads", applyRouteMiddleware(s.initWorkspaceUploadHandler, workspaceFilesWrite))
+	r.Handle("/workspaces/{workspace_id}/files/upload", applyRouteMiddleware(s.uploadWorkspaceFile, workspaceFilesWrite, s.ensureUploadBucket))
+	r.Handle("/workspaces/{workspace_id}/files/uploads", applyRouteMiddleware(s.initWorkspaceUploadHandler, workspaceFilesWrite, s.ensureUploadBucket))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}", applyRouteMiddleware(s.abortWorkspaceUploadHandler, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.uploadWorkspacePartHandler, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}/complete", applyRouteMiddleware(s.completeWorkspaceUploadHandler, workspaceFilesWrite))

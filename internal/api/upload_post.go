@@ -24,6 +24,17 @@ type CreateUploadRequest struct {
 	Folder      string `json:"folder" example:"documents"`
 }
 
+func (s *CoreHandlers) ensureUploadBucket(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, userID, ok := parseAuthorizedUserUUID(r); ok {
+			if err := s.bucketHandler.CreateBucketIfNotExists(r.Context(), userID.String()); err != nil {
+				logger.FromContext(r.Context()).Warnw("failed to ensure storage bucket before upload", "user", userID, "error", err)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // uploadInitHandler initializes a resumable multipart upload.
 // @Summary Initialize personal file multipart upload
 // @Description Creates an upload session for a personal file and returns the upload ID and recommended chunk size.

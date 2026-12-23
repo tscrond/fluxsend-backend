@@ -96,16 +96,19 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 	}
 }
 
-func applyRouteMiddleware(handler http.HandlerFunc, middleware routeMiddleware) http.Handler {
-	if middleware == nil {
-		return handler
+func applyRouteMiddleware(handler http.HandlerFunc, middlewares ...routeMiddleware) http.Handler {
+	var wrapped http.Handler = handler
+	for i := len(middlewares) - 1; i >= 0; i-- {
+		if middlewares[i] != nil {
+			wrapped = middlewares[i](wrapped)
+		}
 	}
-	return middleware(handler)
+	return wrapped
 }
 
 func (s *CoreHandlers) registerFileRoutes(r chi.Router, protected routeMiddleware) {
-	r.Handle("/files/upload", applyRouteMiddleware(s.uploadHandler, protected))
-	r.Handle("/files/uploads", applyRouteMiddleware(s.uploadInitHandler, protected))
+	r.Handle("/files/upload", applyRouteMiddleware(s.uploadHandler, protected, s.ensureUploadBucket))
+	r.Handle("/files/uploads", applyRouteMiddleware(s.uploadInitHandler, protected, s.ensureUploadBucket))
 	r.Handle("/files/uploads/{upload_id}", applyRouteMiddleware(s.abortUploadHandler, protected))
 	r.Handle("/files/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.uploadPartHandler, protected))
 	r.Handle("/files/uploads/{upload_id}/complete", applyRouteMiddleware(s.completeUploadHandler, protected))
@@ -142,8 +145,8 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/members/role", applyRouteMiddleware(s.changeMemberRole, protected))
 
 	r.Handle("/workspaces/{workspace_id}/files/tree", applyRouteMiddleware(s.getWorkspaceFilesTree, protected))
-	r.Handle("/workspaces/{workspace_id}/files/upload", applyRouteMiddleware(s.uploadWorkspaceFile, protected))
-	r.Handle("/workspaces/{workspace_id}/files/uploads", applyRouteMiddleware(s.initWorkspaceUploadHandler, protected))
+	r.Handle("/workspaces/{workspace_id}/files/upload", applyRouteMiddleware(s.uploadWorkspaceFile, protected, s.ensureUploadBucket))
+	r.Handle("/workspaces/{workspace_id}/files/uploads", applyRouteMiddleware(s.initWorkspaceUploadHandler, protected, s.ensureUploadBucket))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}", applyRouteMiddleware(s.abortWorkspaceUploadHandler, protected))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.uploadWorkspacePartHandler, protected))
 	r.Handle("/workspaces/{workspace_id}/files/uploads/{upload_id}/complete", applyRouteMiddleware(s.completeWorkspaceUploadHandler, protected))
