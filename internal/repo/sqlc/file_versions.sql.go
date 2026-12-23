@@ -131,6 +131,32 @@ func (q *Queries) GetCurrentWorkspaceFileVersion(ctx context.Context, workspaceF
 	return i, err
 }
 
+const getLatestPersonalFileVersionNumber = `-- name: GetLatestPersonalFileVersionNumber :one
+SELECT COALESCE(MAX(version_number), 0)::INTEGER
+FROM file_versions
+WHERE personal_file_id = $1
+`
+
+func (q *Queries) GetLatestPersonalFileVersionNumber(ctx context.Context, personalFileID sql.NullInt32) (int32, error) {
+	row := q.db.QueryRowContext(ctx, getLatestPersonalFileVersionNumber, personalFileID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getLatestWorkspaceFileVersionNumber = `-- name: GetLatestWorkspaceFileVersionNumber :one
+SELECT COALESCE(MAX(version_number), 0)::INTEGER
+FROM file_versions
+WHERE workspace_file_id = $1
+`
+
+func (q *Queries) GetLatestWorkspaceFileVersionNumber(ctx context.Context, workspaceFileID uuid.NullUUID) (int32, error) {
+	row := q.db.QueryRowContext(ctx, getLatestWorkspaceFileVersionNumber, workspaceFileID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getPersonalFileVersion = `-- name: GetPersonalFileVersion :one
 SELECT id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current FROM file_versions
 WHERE personal_file_id = $1

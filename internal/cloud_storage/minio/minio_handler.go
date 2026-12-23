@@ -331,7 +331,7 @@ func (b *MinioBucketHandler) DeleteObjectsFromBucket(ctx context.Context, object
 	return nil, nil
 }
 
-func (b *MinioBucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+func (b *MinioBucketHandler) CopyObject(ctx context.Context, source, destination, bucket string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
@@ -356,13 +356,14 @@ func (b *MinioBucketHandler) MoveObjectInBucket(ctx context.Context, source, des
 	if err != nil {
 		return fmt.Errorf("copy %q -> %q failed: %w", sourceKey, destinationKey, err)
 	}
-
-	err = b.Client.RemoveObject(ctx, b.BaseBucketName, sourceKey, minio.RemoveObjectOptions{})
-	if err != nil {
-		return fmt.Errorf("remove %q failed: %w", sourceKey, err)
-	}
-
 	return nil
+}
+
+func (b *MinioBucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+	if err := b.CopyObject(ctx, source, destination, bucket); err != nil {
+		return err
+	}
+	return b.DeleteObjectFromBucket(ctx, source, bucket)
 }
 
 func (b *MinioBucketHandler) DeleteBucket(ctx context.Context, bucket string) error {

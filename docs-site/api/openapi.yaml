@@ -755,6 +755,12 @@ components:
             required:
                 - object
             type: object
+        api.RestoreFileVersionRequest:
+            properties:
+                expected_current_version_id:
+                    example: 550e8400-e29b-41d4-a716-446655440000
+                    type: string
+            type: object
         api.SharePasswordRequest:
             properties:
                 password:
@@ -2067,6 +2073,75 @@ paths:
             summary: Download personal file version
             tags:
                 - Downloads
+    /api/files/{file_id}/versions/{version_id}/restore:
+        post:
+            description: Creates a new immutable current version from a retained version.
+            parameters:
+                - description: Personal file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: integer
+                - description: Version ID
+                  in: path
+                  name: version_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/api.RestoreFileVersionRequest'
+                description: Optional optimistic concurrency check
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_FileVersionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Conflict
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Too Many Requests
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Restore personal file version
+            tags:
+                - Files
     /api/files/delete:
         delete:
             description: Deletes a file from the authenticated user's personal storage.
@@ -3131,6 +3206,81 @@ paths:
             summary: Download workspace file version
             tags:
                 - Downloads
+    /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore:
+        post:
+            description: Creates a new immutable current version from a retained version.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Workspace file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Version ID
+                  in: path
+                  name: version_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/api.RestoreFileVersionRequest'
+                description: Optional optimistic concurrency check
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_FileVersionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Conflict
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Too Many Requests
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Restore workspace file version
+            tags:
+                - Workspace Files
     /api/workspaces/{workspace_id}/files/delete:
         delete:
             description: Deletes a workspace file when the caller has write access.

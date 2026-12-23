@@ -128,6 +128,13 @@ func (s *instrumentedObjectStorage) DeletePrefix(ctx context.Context, prefix str
 	return err
 }
 
+func (s *instrumentedObjectStorage) CopyObject(ctx context.Context, source, destination, bucket string) error {
+	started := time.Now()
+	err := s.next.CopyObject(ctx, source, destination, bucket)
+	s.observe("copy_object", 0, started, err)
+	return err
+}
+
 func (s *instrumentedObjectStorage) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
 	started := time.Now()
 	err := s.next.MoveObjectInBucket(ctx, source, destination, bucket)

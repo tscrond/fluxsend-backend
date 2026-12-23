@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -17,7 +18,8 @@ import (
 )
 
 type stubFileVersionService struct {
-	listPersonal func(context.Context, uuid.UUID, int32, string, int) (*service.FileVersionPage, error)
+	listPersonal    func(context.Context, uuid.UUID, int32, string, int) (*service.FileVersionPage, error)
+	restorePersonal func(context.Context, uuid.UUID, int32, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error)
 }
 
 func (s *stubFileVersionService) ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*service.FileVersionPage, error) {
@@ -32,6 +34,13 @@ func (s *stubFileVersionService) GetPersonalVersion(context.Context, uuid.UUID, 
 	return nil, service.ErrFileVersionNotFound
 }
 
+func (s *stubFileVersionService) RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, expected *uuid.UUID) (*service.FileVersionResult, error) {
+	if s.restorePersonal == nil {
+		return nil, service.ErrFileVersionNotFound
+	}
+	return s.restorePersonal(ctx, userID, fileID, versionID, expected)
+}
+
 func (s *stubFileVersionService) ListWorkspaceVersions(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string, int) (*service.FileVersionPage, error) {
 	return &service.FileVersionPage{Versions: []service.FileVersionResult{}}, nil
 }
@@ -41,6 +50,10 @@ func (s *stubFileVersionService) GetWorkspaceVersionDownloadInfo(context.Context
 }
 
 func (s *stubFileVersionService) GetWorkspaceVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (*service.FileVersionResult, error) {
+	return nil, service.ErrFileVersionNotFound
+}
+
+func (s *stubFileVersionService) RestoreWorkspaceVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error) {
 	return nil, service.ErrFileVersionNotFound
 }
 
@@ -76,4 +89,63 @@ func TestListPersonalFileVersions(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Len(t, body.Response.Versions, 1)
 	assert.Equal(t, versionID, body.Response.Versions[0].ID)
+}
+
+func TestRestorePersonalFileVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	userID := uuid.New()
+	versionID := uuid.New()
+	expectedID := uuid.New()
+	srv.versions = &stubFileVersionService{
+		restorePersonal: func(_ context.Context, gotUserID uuid.UUID, fileID int32, sourceVersionID uuid.UUID, expected *uuid.UUID) (*service.FileVersionResult, error) {
+			assert.Equal(t, userID, gotUserID)
+			assert.Equal(t, int32(42), fileID)
+			assert.Equal(t, versionID, sourceVersionID)
+			require.NotNil(t, expected)
+			assert.Equal(t, expectedID, *expected)
+			return &service.FileVersionResult{ID: uuid.New(), VersionNumber: 5, IsCurrent: true}, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/files/{file_id}/versions/{version_id}/restore", srv.restorePersonalFileVersion)
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/files/42/versions/"+versionID.String()+"/restore",
+		strings.NewReader(`{"expected_current_version_id":"`+expectedID.String()+`"}`),
+	)
+	req = injectAuth(req, "test@example.com", userID.String(), defaultPlan(uuid.NewString()))
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body struct {
+		Response service.FileVersionResult `json:"response"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.True(t, body.Response.IsCurrent)
+	assert.Equal(t, int32(5), body.Response.VersionNumber)
+}
+
+func TestRestorePersonalFileVersion_ReturnsConflict(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	userID := uuid.New()
+	srv.versions = &stubFileVersionService{
+		restorePersonal: func(context.Context, uuid.UUID, int32, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error) {
+			return nil, service.ErrVersionConflict
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/files/{file_id}/versions/{version_id}/restore", srv.restorePersonalFileVersion)
+	req := httptest.NewRequest(http.MethodPost, "/files/42/versions/"+uuid.NewString()+"/restore", nil)
+	req = injectAuth(req, "test@example.com", userID.String(), defaultPlan(uuid.NewString()))
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusConflict, rec.Code)
 }

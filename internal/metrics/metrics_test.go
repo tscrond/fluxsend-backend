@@ -80,6 +80,10 @@ func (f *fakeObjectStorage) DeletePrefix(ctx context.Context, prefix string) err
 	return nil
 }
 
+func (f *fakeObjectStorage) CopyObject(ctx context.Context, source, destination, bucket string) error {
+	return nil
+}
+
 func (f *fakeObjectStorage) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
 	return nil
 }

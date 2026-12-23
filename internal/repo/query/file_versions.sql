@@ -38,6 +38,16 @@ SELECT * FROM file_versions
 WHERE workspace_file_id = $1
   AND is_current;
 
+-- name: GetLatestPersonalFileVersionNumber :one
+SELECT COALESCE(MAX(version_number), 0)::INTEGER
+FROM file_versions
+WHERE personal_file_id = $1;
+
+-- name: GetLatestWorkspaceFileVersionNumber :one
+SELECT COALESCE(MAX(version_number), 0)::INTEGER
+FROM file_versions
+WHERE workspace_file_id = $1;
+
 -- name: GetPersonalFileVersion :one
 SELECT * FROM file_versions
 WHERE personal_file_id = $1

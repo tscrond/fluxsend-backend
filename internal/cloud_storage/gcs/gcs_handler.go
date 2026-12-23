@@ -491,7 +491,7 @@ func (b *GCSBucketHandler) DeleteObjectFromBucket(ctx context.Context, object, b
 	return nil
 }
 
-func (b *GCSBucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+func (b *GCSBucketHandler) CopyObject(ctx context.Context, source, destination, bucket string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
@@ -501,12 +501,14 @@ func (b *GCSBucketHandler) MoveObjectInBucket(ctx context.Context, source, desti
 	if _, err := dstObj.CopierFrom(srcObj).Run(ctx); err != nil {
 		return fmt.Errorf("copy %q -> %q failed: %w", source, destination, err)
 	}
-
-	if err := srcObj.Delete(ctx); err != nil {
-		return fmt.Errorf("delete source %q after copy failed: %w", source, err)
-	}
-
 	return nil
+}
+
+func (b *GCSBucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+	if err := b.CopyObject(ctx, source, destination, bucket); err != nil {
+		return err
+	}
+	return b.DeleteObjectFromBucket(ctx, source, bucket)
 }
 
 func (b *GCSBucketHandler) getAllObjectNames(ctx context.Context, bucket string) ([]string, error) {

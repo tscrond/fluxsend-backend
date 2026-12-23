@@ -97,6 +97,8 @@ type Querier interface {
 	GetIdentitiesByUserID(ctx context.Context, userID uuid.UUID) ([]Identity, error)
 	GetIdentityByProvider(ctx context.Context, arg GetIdentityByProviderParams) (Identity, error)
 	GetIdentityByUserID(ctx context.Context, userID uuid.UUID) (Identity, error)
+	GetLatestPersonalFileVersionNumber(ctx context.Context, personalFileID sql.NullInt32) (int32, error)
+	GetLatestWorkspaceFileVersionNumber(ctx context.Context, workspaceFileID uuid.NullUUID) (int32, error)
 	GetNoteForFileById(ctx context.Context, arg GetNoteForFileByIdParams) (Note, error)
 	GetPasswordCredentialsByUserId(ctx context.Context, userID uuid.UUID) (PasswordCredential, error)
 	GetPersonalFileVersion(ctx context.Context, arg GetPersonalFileVersionParams) (FileVersion, error)

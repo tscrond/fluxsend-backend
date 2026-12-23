@@ -124,7 +124,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 	emailSender = metrics.WrapEmailSender(baseConfig.Mail.Provider, emailSender)
 
 	fileSvc := service.NewFileService(log, repository.Queries(), bucketHandler, htmlSanitizationPolicy, repository)
-	fileVersionSvc := service.NewFileVersionService(log, repository.Queries(), bucketHandler)
+	fileVersionSvc := service.NewFileVersionServiceWithRepository(log, repository.Queries(), bucketHandler, repository)
 	shareSvc := service.NewShareService(log, repository.Queries(), repository, bucketHandler, cloudFrontSigner, emailSender, baseConfig.BackendEndpoint, baseConfig.FrontendEndpoint, baseConfig.MailFrom)
 	userSvc := service.NewUserService(log, repository.Queries(), bucketHandler)
 	workspaceSvc := service.NewWorkspaceService(log, repository.Queries(), repository, bucketHandler)

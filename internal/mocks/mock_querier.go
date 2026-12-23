@@ -1212,6 +1212,36 @@ func (mr *MockQuerierMockRecorder) GetIdentityByUserID(ctx, userID any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetIdentityByUserID", reflect.TypeOf((*MockQuerier)(nil).GetIdentityByUserID), ctx, userID)
 }
 
+// GetLatestPersonalFileVersionNumber mocks base method.
+func (m *MockQuerier) GetLatestPersonalFileVersionNumber(ctx context.Context, personalFileID sql.NullInt32) (int32, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLatestPersonalFileVersionNumber", ctx, personalFileID)
+	ret0, _ := ret[0].(int32)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLatestPersonalFileVersionNumber indicates an expected call of GetLatestPersonalFileVersionNumber.
+func (mr *MockQuerierMockRecorder) GetLatestPersonalFileVersionNumber(ctx, personalFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestPersonalFileVersionNumber", reflect.TypeOf((*MockQuerier)(nil).GetLatestPersonalFileVersionNumber), ctx, personalFileID)
+}
+
+// GetLatestWorkspaceFileVersionNumber mocks base method.
+func (m *MockQuerier) GetLatestWorkspaceFileVersionNumber(ctx context.Context, workspaceFileID uuid.NullUUID) (int32, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLatestWorkspaceFileVersionNumber", ctx, workspaceFileID)
+	ret0, _ := ret[0].(int32)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLatestWorkspaceFileVersionNumber indicates an expected call of GetLatestWorkspaceFileVersionNumber.
+func (mr *MockQuerierMockRecorder) GetLatestWorkspaceFileVersionNumber(ctx, workspaceFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestWorkspaceFileVersionNumber", reflect.TypeOf((*MockQuerier)(nil).GetLatestWorkspaceFileVersionNumber), ctx, workspaceFileID)
+}
+
 // GetNoteForFileById mocks base method.
 func (m *MockQuerier) GetNoteForFileById(ctx context.Context, arg sqlc.GetNoteForFileByIdParams) (sqlc.Note, error) {
 	m.ctrl.T.Helper()

@@ -755,6 +755,12 @@ definitions:
     required:
     - object
     type: object
+  api.RestoreFileVersionRequest:
+    properties:
+      expected_current_version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+    type: object
   api.SharePasswordRequest:
     properties:
       password:
@@ -1964,6 +1970,59 @@ paths:
       summary: Download personal file version
       tags:
       - Downloads
+  /api/files/{file_id}/versions/{version_id}/restore:
+    post:
+      description: Creates a new immutable current version from a retained version.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: Optional optimistic concurrency check
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/api.RestoreFileVersionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Restore personal file version
+      tags:
+      - Files
   /api/files/delete:
     delete:
       description: Deletes a file from the authenticated user's personal storage.
@@ -2870,6 +2929,64 @@ paths:
       summary: Download workspace file version
       tags:
       - Downloads
+  /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore:
+    post:
+      description: Creates a new immutable current version from a retained version.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: Optional optimistic concurrency check
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/api.RestoreFileVersionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Restore workspace file version
+      tags:
+      - Workspace Files
   /api/workspaces/{workspace_id}/files/delete:
     delete:
       description: Deletes a workspace file when the caller has write access.
