@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +22,12 @@ import (
 	"github.com/tscrond/fluxsend-backend/pkg"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+)
+
+const (
+	gcsMultipartPrefix        = "multipart/"
+	gcsMaxComposeSources      = 32
+	gcsMaxCompositeComponents = 1024
 )
 
 type GCSBucketHandler struct {
@@ -65,20 +72,140 @@ func NewGCSBucketHandler(log *zap.SugaredLogger, svcaccountPath, bucketName, pro
 	}, nil
 }
 
-func (b *GCSBucketHandler) UploadPart(ctx context.Context, bucket string, key string, uploadID string, partNumber int32, body io.Reader, size int64) (*types.UploadPartResult, error) {
-	return nil, fmt.Errorf("%w: multipart uploads are not implemented for GCS", types.ErrUploadFailed)
+func gcsMultipartToken(uploadID string) string {
+	token, _, _ := strings.Cut(uploadID, ".")
+	return token
 }
 
-func (b *GCSBucketHandler) AbortMultipartUpload(ctx context.Context, bucket string, key string, uploadID string) error {
-	return fmt.Errorf("%w: multipart uploads are not implemented for GCS", types.ErrUploadFailed)
+func gcsMultipartPartKey(uploadID string, partNumber int32) string {
+	return fmt.Sprintf("%s%s/part-%05d", gcsMultipartPrefix, gcsMultipartToken(uploadID), partNumber)
 }
 
-func (b *GCSBucketHandler) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []types.CompletedPart) (*types.CompleteMultipartUploadResult, error) {
-	return nil, fmt.Errorf("%w: multipart uploads are not implemented for GCS", types.ErrUploadFailed)
+func gcsMultipartContentType(uploadID string) string {
+	_, encoded, ok := strings.Cut(uploadID, ".")
+	if !ok || encoded == "" {
+		return ""
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return ""
+	}
+	return string(decoded)
 }
 
 func (b *GCSBucketHandler) CreateMultipartUpload(ctx context.Context, bucket, uploadPath, contentType string) (*string, error) {
-	return nil, fmt.Errorf("%w: multipart uploads are not implemented for GCS", types.ErrUploadFailed)
+	token, err := pkg.RandToken(16)
+	if err != nil {
+		return nil, fmt.Errorf("%w: generating multipart upload id: %v", types.ErrUploadFailed, err)
+	}
+	uploadID := token + "." + base64.RawURLEncoding.EncodeToString([]byte(contentType))
+	return &uploadID, nil
+}
+
+func (b *GCSBucketHandler) UploadPart(ctx context.Context, bucket string, key string, uploadID string, partNumber int32, body io.Reader, size int64) (*types.UploadPartResult, error) {
+	if partNumber <= 0 || size <= 0 {
+		return nil, fmt.Errorf("%w: invalid multipart part", types.ErrUploadFailed)
+	}
+
+	objectKey := gcsMultipartPartKey(uploadID, partNumber)
+	writer := b.Client.Bucket(bucket).Object(objectKey).NewWriter(ctx)
+	writer.ContentType = gcsMultipartContentType(uploadID)
+
+	written, err := io.Copy(writer, body)
+	if err != nil {
+		_ = writer.CloseWithError(err)
+		return nil, fmt.Errorf("%w: uploading multipart part: %v", types.ErrUploadFailed, err)
+	}
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("%w: closing multipart part writer: %v", types.ErrUploadFailed, err)
+	}
+	if written != size {
+		return nil, fmt.Errorf("%w: multipart part size mismatch: got %d, want %d", types.ErrUploadFailed, written, size)
+	}
+
+	return &types.UploadPartResult{
+		PartNumber:      partNumber,
+		Size:            written,
+		StorageMetadata: map[string]any{"object": objectKey},
+	}, nil
+}
+
+func (b *GCSBucketHandler) AbortMultipartUpload(ctx context.Context, bucket string, key string, uploadID string) error {
+	return b.deleteMultipartObjects(ctx, bucket, uploadID)
+}
+
+func (b *GCSBucketHandler) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []types.CompletedPart) (*types.CompleteMultipartUploadResult, error) {
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("%w: no multipart parts", types.ErrUploadFailed)
+	}
+	// shortcut: GCS composite objects cap at 1024 components; enforce a lower file cap if plans grow past that.
+	if len(parts) > gcsMaxCompositeComponents {
+		return nil, fmt.Errorf("%w: GCS supports at most %d multipart parts", types.ErrUploadFailed, gcsMaxCompositeComponents)
+	}
+
+	contentType := gcsMultipartContentType(uploadID)
+	sources := make([]*storage.ObjectHandle, 0, len(parts))
+	for _, part := range parts {
+		objectKey := gcsMultipartPartKey(uploadID, part.PartNumber)
+		if raw, ok := part.StorageMetadata["object"]; ok {
+			if stored, ok := raw.(string); ok && strings.TrimSpace(stored) != "" {
+				objectKey = stored
+			}
+		}
+		sources = append(sources, b.Client.Bucket(bucket).Object(objectKey))
+	}
+
+	level := 0
+	for len(sources) > gcsMaxComposeSources {
+		next := make([]*storage.ObjectHandle, 0, (len(sources)+gcsMaxComposeSources-1)/gcsMaxComposeSources)
+		for i := 0; i < len(sources); i += gcsMaxComposeSources {
+			end := min(i+gcsMaxComposeSources, len(sources))
+			dstKey := fmt.Sprintf("%s%s/compose-%d-%d", gcsMultipartPrefix, gcsMultipartToken(uploadID), level, i/gcsMaxComposeSources)
+			dst := b.Client.Bucket(bucket).Object(dstKey)
+			composer := dst.ComposerFrom(sources[i:end]...)
+			composer.ObjectAttrs.ContentType = contentType
+			if _, err := composer.Run(ctx); err != nil {
+				return nil, fmt.Errorf("%w: composing multipart upload: %v", types.ErrUploadFailed, err)
+			}
+			next = append(next, dst)
+		}
+		sources = next
+		level++
+	}
+
+	dst := b.Client.Bucket(bucket).Object(key)
+	composer := dst.ComposerFrom(sources...)
+	composer.ObjectAttrs.ContentType = contentType
+	attrs, err := composer.Run(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: composing multipart upload: %v", types.ErrUploadFailed, err)
+	}
+
+	if err := b.deleteMultipartObjects(ctx, bucket, uploadID); err != nil {
+		b.log.Warnw("failed cleaning up GCS multipart objects", "bucket", bucket, "upload_id", uploadID, "error", err)
+	}
+
+	return &types.CompleteMultipartUploadResult{ETag: attrs.Etag}, nil
+}
+
+func (b *GCSBucketHandler) deleteMultipartObjects(ctx context.Context, bucket, uploadID string) error {
+	prefix := gcsMultipartPrefix + gcsMultipartToken(uploadID) + "/"
+	it := b.Client.Bucket(bucket).Objects(ctx, &storage.Query{Prefix: prefix})
+	for {
+		attrs, err := it.Next()
+		if err == iterator.Done {
+			return nil
+		}
+		if errors.Is(err, storage.ErrBucketNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%w: listing multipart upload parts: %v", types.ErrUploadFailed, err)
+		}
+		if err := b.Client.Bucket(bucket).Object(attrs.Name).Delete(ctx); err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+			return fmt.Errorf("%w: deleting multipart part %q: %v", types.ErrUploadFailed, attrs.Name, err)
+		}
+	}
 }
 
 func (b *GCSBucketHandler) PutObject(ctx context.Context, bucket, key string, r io.Reader, size int64, contentType string) (*types.PutObjectResult, error) {

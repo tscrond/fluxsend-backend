@@ -362,12 +362,7 @@ func (w *workspaceFileService) AbortWorkspaceUpload(ctx context.Context, workspa
 		return nil, err
 	}
 
-	storageBackend := strings.TrimSpace(strings.ToLower(abortedUpload.StorageBackend))
-	if storageBackend == "" {
-		storageBackend = "s3"
-	}
-
-	if storageBackend != "s3" || !abortedUpload.StorageUploadID.Valid || strings.TrimSpace(abortedUpload.StorageUploadID.String) == "" {
+	if !abortedUpload.StorageUploadID.Valid || strings.TrimSpace(abortedUpload.StorageUploadID.String) == "" {
 		if err := w.queries.DeleteFileUploadPartsByUploadID(ctx, abortedUpload.ID); err != nil {
 			return nil, err
 		}
@@ -412,14 +407,6 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 
 	if upload.Status != "uploading" {
 		return nil, ErrMultipartUploadClosed
-	}
-
-	storageBackend := strings.TrimSpace(strings.ToLower(upload.StorageBackend))
-	if storageBackend == "" {
-		storageBackend = "s3"
-	}
-	if storageBackend != "s3" {
-		return nil, ErrMultipartUploadUnsupported
 	}
 
 	if !upload.StorageUploadID.Valid || strings.TrimSpace(upload.StorageUploadID.String) == "" {
