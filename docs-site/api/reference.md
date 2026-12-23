@@ -19,6 +19,8 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | --- | --- | --- | --- |
 | GET | /api/d/{token} | Download public share | Resolves a public share token and either redirects or proxies the file content. |
 | GET | /api/d/private/{token} | Download private file | Resolves a private download token for the authenticated file owner and redirects to the download URL. |
+| GET | /api/files/{file_id}/versions/{version_id}/download | Download personal file version | Resolves a short-lived authorized URL for one retained version. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download | Download workspace file version | Resolves a short-lived authorized URL for one retained version. |
 
 ## Files
 
@@ -33,10 +35,12 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | POST | /api/files/move | Move file | Moves a personal file from one path to another. |
 | DELETE | /api/files/delete/batch | Delete multiple files | Deletes several personal files in one request. |
 | DELETE | /api/files/delete | Delete a file | Deletes a file from the authenticated user's personal storage. |
+| GET | /api/files/{file_id}/versions | List personal file versions | Returns immutable versions of a personal file, newest first. |
 | GET | /api/files/{checksum}/note | Get file note | Returns the note content for a file identified by checksum and file name. |
 | PUT | /api/files/{checksum}/note | Edit file note | Updates or creates the note for a file identified by checksum and file name. |
 | POST | /api/files/uploads/{upload_id}/complete | Complete personal file multipart upload | Finalizes a personal multipart upload after all parts have been uploaded and creates the file. |
 | DELETE | /api/files/uploads/{upload_id} | Abort personal file multipart upload | Aborts an incomplete personal multipart upload and releases its uploaded parts. |
+| GET | /api/files/{file_id}/versions/{version_id} | Get personal file version | Returns immutable metadata for one retained personal-file version. |
 | POST | /api/files/uploads/{upload_id}/parts/{part_id} | Upload personal file multipart part | Uploads one raw chunk for a personal multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
 ## Sharing
@@ -77,8 +81,10 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/workspaces/{workspace_id}/files/folder/delete | Delete workspace folder | Deletes a workspace folder when the caller has write access. |
 | GET | /api/workspaces/{workspace_id}/files/download | Download workspace file | Creates a signed download URL for a workspace file and redirects or proxies based on mode. |
 | DELETE | /api/workspaces/{workspace_id}/files/delete | Delete workspace file | Deletes a workspace file when the caller has write access. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/versions | List workspace file versions | Returns immutable versions of a workspace file, newest first. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/complete | Complete workspace file multipart upload | Finalizes a workspace multipart upload after all parts have been uploaded and creates the file. |
 | DELETE | /api/workspaces/{workspace_id}/files/uploads/{upload_id} | Abort workspace file multipart upload | Aborts an incomplete workspace multipart upload and releases its uploaded parts. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Get workspace file version | Returns immutable metadata for one retained workspace-file version. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id} | Upload workspace file multipart part | Uploads one raw chunk for a workspace multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
 ## Workspaces
