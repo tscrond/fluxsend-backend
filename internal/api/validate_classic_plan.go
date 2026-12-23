@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
+	"github.com/tscrond/fluxsend-backend/internal/service"
 	"github.com/tscrond/fluxsend-backend/internal/userdata"
+	pkg "github.com/tscrond/fluxsend-backend/pkg"
 )
 
 var ErrFileLimitExceeded = errors.New("file limit exceeded")
@@ -16,11 +19,11 @@ var ErrStorageQuotaExceeded = errors.New("storage quota exceeded")
 var ErrDailyUploadLimitExceeded = errors.New("daily upload limit exceeded")
 var ErrDailyShareLimitExceeded = errors.New("daily share limit exceeded")
 
-func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID uuid.UUID, userPlan userdata.UserPlan) (exceedInfo map[string]any, err error) {
+func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID uuid.UUID, userPlan userdata.UserPlan, pendingSize int64) (exceedInfo map[string]any, err error) {
 	log := logger.FromContext(ctx)
-	quota, err := s.repository.Queries().CheckUploadQuota(ctx, sqlc.CheckUploadQuotaParams{
+	quota, err := s.repository.Queries().CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
 		OwnerID: userUUID,
-		ID:      uuid.MustParse(userPlan.PlanID),
+		Size:    pendingSize,
 	})
 	if err != nil {
 		log.Errorw("DB error checking upload quota", "user", userUUID, "plan", userPlan.PlanName, "error", err)
@@ -75,7 +78,7 @@ func (s *CoreHandlers) validateClassicSharePlan(ctx context.Context, sharedByEma
 	return nil, nil
 }
 
-func (s *CoreHandlers) checkForClassicPlanErrorType(quota sqlc.CheckUploadQuotaRow) error {
+func (s *CoreHandlers) checkForClassicPlanErrorType(quota sqlc.CheckUploadQuotaIncomingRow) error {
 	switch {
 	case quota.FilesExceeded:
 		return ErrFileLimitExceeded
@@ -85,4 +88,28 @@ func (s *CoreHandlers) checkForClassicPlanErrorType(quota sqlc.CheckUploadQuotaR
 		return ErrDailyUploadLimitExceeded
 	}
 	return nil
+}
+
+func writeServiceQuotaResponse(w http.ResponseWriter, err error) bool {
+	var msg string
+	switch {
+	case errors.Is(err, service.ErrFileQuotaExceeded):
+		msg = "You have reached the maximum number of files for your plan"
+	case errors.Is(err, service.ErrStorageQuotaExceeded):
+		msg = "You have reached the maximum storage quota for your plan"
+	case errors.Is(err, service.ErrDailyUploadQuotaExceeded):
+		msg = "You have reached the maximum number of daily uploads for your plan"
+	case errors.Is(err, service.ErrWorkspaceFileQuotaExceeded):
+		msg = "This workspace has reached the maximum number of files for your plan"
+	case errors.Is(err, service.ErrWorkspaceStorageQuotaExceeded):
+		msg = "This workspace has reached the maximum storage quota for your plan"
+	case errors.Is(err, service.ErrWorkspaceMemberQuotaExceeded):
+		msg = "This workspace has reached the maximum number of members for your plan"
+	case errors.Is(err, service.ErrWorkspaceCountQuotaExceeded):
+		msg = "You have reached the maximum number of workspaces for your plan"
+	default:
+		return false
+	}
+	pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", map[string]any{"msg": msg})
+	return true
 }

@@ -6,6 +6,9 @@ RETURNING *;
 -- name: GetUserById :one
 SELECT * FROM users WHERE id = $1;
 
+-- name: LockUserForUpdate :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE;
+
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE user_email = $1;
 

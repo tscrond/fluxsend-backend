@@ -126,6 +126,20 @@ func (w *workspaceService) CreateWorkspace(ctx context.Context, userID uuid.UUID
 	}
 	txq := w.repo.Queries().WithTx(tx)
 
+	if _, err := txq.LockUserForUpdate(ctx, userID); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	quotaExceeded, err := txq.CheckWorkspacesPerUserQuota(ctx, userID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if quotaExceeded {
+		_ = tx.Rollback()
+		return ErrWorkspaceCountQuotaExceeded
+	}
+
 	workspace, err := txq.CreateWorkspace(ctx, sqlc.CreateWorkspaceParams{
 		Slug:    slug,
 		Name:    name,
@@ -365,7 +379,35 @@ func (w *workspaceService) AcceptWorkspaceInvite(ctx context.Context, token stri
 	if !errors.Is(memberErr, sql.ErrNoRows) {
 		return memberErr
 	}
-	if _, err := w.queries.CreateWorkspaceMember(ctx, sqlc.CreateWorkspaceMemberParams{
+
+	tx, err := w.repo.BeginTx(ctx, nil)
+	if err != nil {
+		logger.FromContext(ctx).Errorw("error beginning transaction for AcceptWorkspaceInvite", "workspace_id", invite.WorkspaceID, "error", err)
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := w.repo.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, invite.WorkspaceID); err != nil {
+		logger.FromContext(ctx).Errorw("error locking workspace", "workspace_id", invite.WorkspaceID, "error", err)
+		return err
+	}
+	quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
+		ID:              invite.WorkspaceID,
+		IncomingMembers: 1,
+	})
+	if err != nil {
+		logger.FromContext(ctx).Errorw("error checking workspace member quota", "workspace_id", invite.WorkspaceID, "error", err)
+		return err
+	}
+	if quota.UsersExceeded {
+		return ErrWorkspaceMemberQuotaExceeded
+	}
+	if _, err := txq.CreateWorkspaceMember(ctx, sqlc.CreateWorkspaceMemberParams{
 		WorkspaceID: invite.WorkspaceID,
 		UserID:      userID,
 		Role:        invite.Role,
@@ -373,7 +415,14 @@ func (w *workspaceService) AcceptWorkspaceInvite(ctx context.Context, token stri
 		logger.FromContext(ctx).Errorw("error accepting workspace invite", "token", token, "error", err)
 		return err
 	}
-	return w.queries.DeleteWorkspaceInviteByToken(ctx, token)
+	if err := txq.DeleteWorkspaceInviteByToken(ctx, token); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (w *workspaceService) RejectWorkspaceInvite(ctx context.Context, token string, userEmail string) error {

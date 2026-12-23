@@ -349,6 +349,23 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 	}()
 
 	txq := s.repository.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, upload.OwnerID); err != nil {
+		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota lock failure")
+		return nil, err
+	}
+	quota, err := txq.CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
+		OwnerID: upload.OwnerID,
+		Size:    uploadedSize,
+	})
+	if err != nil {
+		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota check failure")
+		return nil, err
+	}
+	if err := uploadQuotaError(quota); err != nil {
+		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota exceeded")
+		return nil, err
+	}
+
 	file, err := txq.InsertFile(ctx, sqlc.InsertFileParams{
 		OwnerID:              upload.OwnerID,
 		FileName:             upload.FileName,
@@ -498,6 +515,9 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 	if fd.Folder != "" {
 		fileName = fd.Folder + "/" + fileName
 	}
+	if s.repository == nil {
+		return fmt.Errorf("file upload requires repository transaction support")
+	}
 
 	_, err := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
 		OwnerID:  fd.OwnerUserID,
@@ -534,14 +554,50 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 		logger.FromContext(ctx).Errorw("error uploading file", "error", err)
 		return err
 	}
+	cleanupObject := func(reason string) {
+		if delErr := s.storage.DeleteObjectFromBucket(ctx, storageMapping.String(), bucket); delErr != nil {
+			logger.FromContext(ctx).Errorw("error deleting object during rollback", "object", storageMapping.String(), "reason", reason, "error", delErr)
+		}
+	}
 
 	privateDownloadToken, err := pkg.RandToken(32)
 	if err != nil {
 		logger.FromContext(ctx).Errorw("error generating private download token", "error", err)
+		cleanupObject("token generation failure")
 		return err
 	}
 
-	file, err := s.queries.InsertFile(ctx, sqlc.InsertFileParams{
+	tx, err := s.repository.BeginTx(ctx, nil)
+	if err != nil {
+		cleanupObject("begin tx failure")
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	txq := s.repository.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, fd.OwnerUserID); err != nil {
+		cleanupObject("quota lock failure")
+		return err
+	}
+	quota, err := txq.CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
+		OwnerID: fd.OwnerUserID,
+		Size:    result.Size,
+	})
+	if err != nil {
+		cleanupObject("quota check failure")
+		return err
+	}
+	if err := uploadQuotaError(quota); err != nil {
+		cleanupObject("quota exceeded")
+		return err
+	}
+
+	file, err := txq.InsertFile(ctx, sqlc.InsertFileParams{
 		OwnerID:              fd.OwnerUserID,
 		FileName:             fileName,
 		FileType:             sql.NullString{Valid: true, String: result.ContentType},
@@ -552,15 +608,30 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 	})
 	if err != nil {
 		logger.FromContext(ctx).Errorw("error inserting file to DB, removing object from storage", "error", err)
-		if delErr := s.storage.DeleteObjectFromBucket(ctx, storageMapping.String(), bucket); delErr != nil {
-			logger.FromContext(ctx).Errorw("error deleting object during rollback", "object", storageMapping.String(), "error", delErr)
-		}
+		cleanupObject("file insert failure")
 		if errors.Is(err, sql.ErrNoRows) {
 			return storagetypes.ErrFileAlreadyExists
 		}
 		return storagetypes.ErrUploadFailed
 	}
+	if err := tx.Commit(); err != nil {
+		logger.FromContext(ctx).Errorw("error committing file upload; keeping stored object because commit outcome is unknown", "object", storageMapping.String(), "error", err)
+		return err
+	}
+	committed = true
 	logger.FromContext(ctx).Infow("file uploaded", "file", fileName, "checksum", file.Md5Checksum)
+	return nil
+}
+
+func uploadQuotaError(quota sqlc.CheckUploadQuotaIncomingRow) error {
+	switch {
+	case quota.FilesExceeded:
+		return ErrFileQuotaExceeded
+	case quota.StorageExceeded:
+		return ErrStorageQuotaExceeded
+	case quota.DailyExceeded:
+		return ErrDailyUploadQuotaExceeded
+	}
 	return nil
 }
 

@@ -421,6 +421,7 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 	if storageBackend != "s3" {
 		return nil, ErrMultipartUploadUnsupported
 	}
+
 	if !upload.StorageUploadID.Valid || strings.TrimSpace(upload.StorageUploadID.String) == "" {
 		return nil, fmt.Errorf("%w: missing storage upload id", storagetypes.ErrUploadFailed)
 	}
@@ -486,6 +487,24 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 	}()
 
 	txq := w.repository.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, workspaceId); err != nil {
+		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota lock failure")
+		return nil, err
+	}
+	quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
+		ID:            workspaceId,
+		IncomingFiles: 1,
+		IncomingBytes: uploadedSize,
+	})
+	if err != nil {
+		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota check failure")
+		return nil, err
+	}
+	if err := workspaceFileQuotaError(quota); err != nil {
+		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota exceeded")
+		return nil, err
+	}
+
 	file, err := txq.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
 		ID:          upload.StorageMapping,
 		WorkspaceID: workspaceId,
@@ -728,6 +747,10 @@ func (w *workspaceFileService) GetWorkspaceFileDownloadInfo(ctx context.Context,
 // ── Write methods ─────────────────────────────────────────────────────────────
 
 func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspaceId uuid.UUID, fd []filedata.WorkspaceFileData) ([]WorkspaceFileResult, error) {
+	if w.repository == nil {
+		return nil, fmt.Errorf("workspace file upload requires repository transaction support")
+	}
+
 	results := make([]WorkspaceFileResult, 0, len(fd))
 	bucket := w.storage.GetBucketBaseName()
 
@@ -760,8 +783,45 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			logger.FromContext(ctx).Errorw("workspace upload: PutObject failed", "file", fileName, "error", err)
 			return nil, err
 		}
+		cleanupObject := func(reason string) {
+			logger.FromContext(ctx).Errorw("workspace upload: DB failure, removing object", "file", fileName, "reason", reason)
+			if delErr := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); delErr != nil {
+				logger.FromContext(ctx).Warnw("workspace upload: cleanup of storage object failed", "object_key", objectKey, "error", delErr)
+			}
+		}
 
-		row, err := w.queries.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
+		tx, err := w.repository.BeginTx(ctx, nil)
+		if err != nil {
+			cleanupObject("begin tx failure")
+			return nil, err
+		}
+		committed := false
+		defer func() {
+			if !committed {
+				_ = tx.Rollback()
+			}
+		}()
+
+		txq := w.repository.Queries().WithTx(tx)
+		if _, err := txq.LockWorkspace(ctx, workspaceId); err != nil {
+			cleanupObject("quota lock failure")
+			return nil, err
+		}
+		quota, err := txq.CheckWorkspaceResourceQuota(ctx, sqlc.CheckWorkspaceResourceQuotaParams{
+			ID:            workspaceId,
+			IncomingFiles: 1,
+			IncomingBytes: putResult.Size,
+		})
+		if err != nil {
+			cleanupObject("quota check failure")
+			return nil, err
+		}
+		if err := workspaceFileQuotaError(quota); err != nil {
+			cleanupObject("quota exceeded")
+			return nil, err
+		}
+
+		row, err := txq.CreateWorkspaceFile(ctx, sqlc.CreateWorkspaceFileParams{
 			ID:          fileID,
 			WorkspaceID: workspaceId,
 			UploadedBy:  uploaderID,
@@ -772,17 +832,29 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			Path:        path,
 		})
 		if err != nil {
-			logger.FromContext(ctx).Errorw("workspace upload: DB insert failed, removing object", "file", fileName, "error", err)
-			if delErr := w.storage.DeleteObjectFromBucket(ctx, objectKey, bucket); delErr != nil {
-				logger.FromContext(ctx).Warnw("workspace upload: cleanup of storage object failed", "object_key", objectKey, "error", delErr)
-			}
+			cleanupObject("DB insert failed")
 			return nil, err
 		}
+		if err := tx.Commit(); err != nil {
+			logger.FromContext(ctx).Errorw("workspace upload: commit outcome is unknown, keeping stored object", "object_key", objectKey, "error", err)
+			return nil, err
+		}
+		committed = true
 
 		results = append(results, wsFileToResult(row))
 	}
 
 	return results, nil
+}
+
+func workspaceFileQuotaError(quota sqlc.CheckWorkspaceResourceQuotaRow) error {
+	switch {
+	case quota.FilesExceeded:
+		return ErrWorkspaceFileQuotaExceeded
+	case quota.StorageExceeded:
+		return ErrWorkspaceStorageQuotaExceeded
+	}
+	return nil
 }
 
 func (w *workspaceFileService) CreateWorkspaceFolder(ctx context.Context, workspaceId uuid.UUID, creatorID uuid.UUID, folderName, parentPath string) (*WorkspaceFolderResult, error) {
