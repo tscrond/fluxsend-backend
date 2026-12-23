@@ -464,6 +464,35 @@ func (q *Queries) GetWorkspaceFoldersByPath(ctx context.Context, arg GetWorkspac
 	return items, nil
 }
 
+const lockWorkspaceFileByName = `-- name: LockWorkspaceFileByName :one
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at FROM workspace_files
+WHERE workspace_id = $1 AND path = $2 AND file_name = $3
+FOR UPDATE
+`
+
+type LockWorkspaceFileByNameParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Path        string    `json:"path"`
+	FileName    string    `json:"file_name"`
+}
+
+func (q *Queries) LockWorkspaceFileByName(ctx context.Context, arg LockWorkspaceFileByNameParams) (WorkspaceFile, error) {
+	row := q.db.QueryRowContext(ctx, lockWorkspaceFileByName, arg.WorkspaceID, arg.Path, arg.FileName)
+	var i WorkspaceFile
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.UploadedBy,
+		&i.FileName,
+		&i.FileType,
+		&i.Size,
+		&i.Md5Checksum,
+		&i.Path,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const moveWorkspaceFile = `-- name: MoveWorkspaceFile :exec
 UPDATE workspace_files
 SET path = $1
@@ -500,6 +529,34 @@ func (q *Queries) MoveWorkspaceFilesByPathPrefix(ctx context.Context, arg MoveWo
 		arg.RegexpReplace_2,
 		arg.WorkspaceID,
 		arg.Path,
+	)
+	return err
+}
+
+const updateWorkspaceFileCurrentContent = `-- name: UpdateWorkspaceFileCurrentContent :exec
+UPDATE workspace_files
+SET
+  file_type = $3,
+  size = $4,
+  md5_checksum = $5
+WHERE id = $1 AND workspace_id = $2
+`
+
+type UpdateWorkspaceFileCurrentContentParams struct {
+	ID          uuid.UUID      `json:"id"`
+	WorkspaceID uuid.UUID      `json:"workspace_id"`
+	FileType    sql.NullString `json:"file_type"`
+	Size        int64          `json:"size"`
+	Md5Checksum sql.NullString `json:"md5_checksum"`
+}
+
+func (q *Queries) UpdateWorkspaceFileCurrentContent(ctx context.Context, arg UpdateWorkspaceFileCurrentContentParams) error {
+	_, err := q.db.ExecContext(ctx, updateWorkspaceFileCurrentContent,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.FileType,
+		arg.Size,
+		arg.Md5Checksum,
 	)
 	return err
 }

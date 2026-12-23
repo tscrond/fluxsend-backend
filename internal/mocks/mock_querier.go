@@ -224,6 +224,34 @@ func (mr *MockQuerierMockRecorder) CheckWorkspacesPerUserQuota(ctx, ownerID any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckWorkspacesPerUserQuota", reflect.TypeOf((*MockQuerier)(nil).CheckWorkspacesPerUserQuota), ctx, ownerID)
 }
 
+// ClearCurrentPersonalFileVersion mocks base method.
+func (m *MockQuerier) ClearCurrentPersonalFileVersion(ctx context.Context, personalFileID sql.NullInt32) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearCurrentPersonalFileVersion", ctx, personalFileID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearCurrentPersonalFileVersion indicates an expected call of ClearCurrentPersonalFileVersion.
+func (mr *MockQuerierMockRecorder) ClearCurrentPersonalFileVersion(ctx, personalFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearCurrentPersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).ClearCurrentPersonalFileVersion), ctx, personalFileID)
+}
+
+// ClearCurrentWorkspaceFileVersion mocks base method.
+func (m *MockQuerier) ClearCurrentWorkspaceFileVersion(ctx context.Context, workspaceFileID uuid.NullUUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearCurrentWorkspaceFileVersion", ctx, workspaceFileID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearCurrentWorkspaceFileVersion indicates an expected call of ClearCurrentWorkspaceFileVersion.
+func (mr *MockQuerierMockRecorder) ClearCurrentWorkspaceFileVersion(ctx, workspaceFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearCurrentWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).ClearCurrentWorkspaceFileVersion), ctx, workspaceFileID)
+}
+
 // CompleteFileUpload mocks base method.
 func (m *MockQuerier) CompleteFileUpload(ctx context.Context, arg sqlc.CompleteFileUploadParams) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -594,6 +622,21 @@ func (mr *MockQuerierMockRecorder) DeleteFileUploadPartsByUploadID(ctx, uploadID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteFileUploadPartsByUploadID", reflect.TypeOf((*MockQuerier)(nil).DeleteFileUploadPartsByUploadID), ctx, uploadID)
 }
 
+// DeletePersonalFileVersion mocks base method.
+func (m *MockQuerier) DeletePersonalFileVersion(ctx context.Context, arg sqlc.DeletePersonalFileVersionParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeletePersonalFileVersion", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeletePersonalFileVersion indicates an expected call of DeletePersonalFileVersion.
+func (mr *MockQuerierMockRecorder) DeletePersonalFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).DeletePersonalFileVersion), ctx, arg)
+}
+
 // DeletePlan mocks base method.
 func (m *MockQuerier) DeletePlan(ctx context.Context, id uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -692,6 +735,21 @@ func (m *MockQuerier) DeleteWorkspaceFileById(ctx context.Context, arg sqlc.Dele
 func (mr *MockQuerierMockRecorder) DeleteWorkspaceFileById(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteWorkspaceFileById", reflect.TypeOf((*MockQuerier)(nil).DeleteWorkspaceFileById), ctx, arg)
+}
+
+// DeleteWorkspaceFileVersion mocks base method.
+func (m *MockQuerier) DeleteWorkspaceFileVersion(ctx context.Context, arg sqlc.DeleteWorkspaceFileVersionParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteWorkspaceFileVersion", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteWorkspaceFileVersion indicates an expected call of DeleteWorkspaceFileVersion.
+func (mr *MockQuerierMockRecorder) DeleteWorkspaceFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).DeleteWorkspaceFileVersion), ctx, arg)
 }
 
 // DeleteWorkspaceFilesByPath mocks base method.
@@ -854,6 +912,36 @@ func (mr *MockQuerierMockRecorder) GetBucketObjectAndOwnerFromPrivateToken(ctx, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBucketObjectAndOwnerFromPrivateToken", reflect.TypeOf((*MockQuerier)(nil).GetBucketObjectAndOwnerFromPrivateToken), ctx, privateDownloadToken)
 }
 
+// GetCurrentPersonalFileVersion mocks base method.
+func (m *MockQuerier) GetCurrentPersonalFileVersion(ctx context.Context, personalFileID sql.NullInt32) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCurrentPersonalFileVersion", ctx, personalFileID)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCurrentPersonalFileVersion indicates an expected call of GetCurrentPersonalFileVersion.
+func (mr *MockQuerierMockRecorder) GetCurrentPersonalFileVersion(ctx, personalFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCurrentPersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetCurrentPersonalFileVersion), ctx, personalFileID)
+}
+
+// GetCurrentWorkspaceFileVersion mocks base method.
+func (m *MockQuerier) GetCurrentWorkspaceFileVersion(ctx context.Context, workspaceFileID uuid.NullUUID) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCurrentWorkspaceFileVersion", ctx, workspaceFileID)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCurrentWorkspaceFileVersion indicates an expected call of GetCurrentWorkspaceFileVersion.
+func (mr *MockQuerierMockRecorder) GetCurrentWorkspaceFileVersion(ctx, workspaceFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCurrentWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetCurrentWorkspaceFileVersion), ctx, workspaceFileID)
+}
+
 // GetEmailVerificationChallengeById mocks base method.
 func (m *MockQuerier) GetEmailVerificationChallengeById(ctx context.Context, id uuid.UUID) (sqlc.EmailVerificationChallenge, error) {
 	m.ctrl.T.Helper()
@@ -912,6 +1000,21 @@ func (m *MockQuerier) GetFileById(ctx context.Context, id int32) (sqlc.File, err
 func (mr *MockQuerierMockRecorder) GetFileById(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFileById", reflect.TypeOf((*MockQuerier)(nil).GetFileById), ctx, id)
+}
+
+// GetFileByOwnerAndID mocks base method.
+func (m *MockQuerier) GetFileByOwnerAndID(ctx context.Context, arg sqlc.GetFileByOwnerAndIDParams) (sqlc.File, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFileByOwnerAndID", ctx, arg)
+	ret0, _ := ret[0].(sqlc.File)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFileByOwnerAndID indicates an expected call of GetFileByOwnerAndID.
+func (mr *MockQuerierMockRecorder) GetFileByOwnerAndID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFileByOwnerAndID", reflect.TypeOf((*MockQuerier)(nil).GetFileByOwnerAndID), ctx, arg)
 }
 
 // GetFileByOwnerAndName mocks base method.
@@ -1122,6 +1225,21 @@ func (m *MockQuerier) GetPasswordCredentialsByUserId(ctx context.Context, userID
 func (mr *MockQuerierMockRecorder) GetPasswordCredentialsByUserId(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPasswordCredentialsByUserId", reflect.TypeOf((*MockQuerier)(nil).GetPasswordCredentialsByUserId), ctx, userID)
+}
+
+// GetPersonalFileVersion mocks base method.
+func (m *MockQuerier) GetPersonalFileVersion(ctx context.Context, arg sqlc.GetPersonalFileVersionParams) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPersonalFileVersion", ctx, arg)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPersonalFileVersion indicates an expected call of GetPersonalFileVersion.
+func (mr *MockQuerierMockRecorder) GetPersonalFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPersonalFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetPersonalFileVersion), ctx, arg)
 }
 
 // GetPlanByID mocks base method.
@@ -1499,6 +1617,21 @@ func (mr *MockQuerierMockRecorder) GetWorkspaceFileByName(ctx, arg any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceFileByName", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceFileByName), ctx, arg)
 }
 
+// GetWorkspaceFileVersion mocks base method.
+func (m *MockQuerier) GetWorkspaceFileVersion(ctx context.Context, arg sqlc.GetWorkspaceFileVersionParams) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceFileVersion", ctx, arg)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceFileVersion indicates an expected call of GetWorkspaceFileVersion.
+func (mr *MockQuerierMockRecorder) GetWorkspaceFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceFileVersion", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceFileVersion), ctx, arg)
+}
+
 // GetWorkspaceFiles mocks base method.
 func (m *MockQuerier) GetWorkspaceFiles(ctx context.Context, workspaceID uuid.UUID) ([]sqlc.WorkspaceFile, error) {
 	m.ctrl.T.Helper()
@@ -1709,6 +1842,21 @@ func (mr *MockQuerierMockRecorder) InsertFile(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertFile", reflect.TypeOf((*MockQuerier)(nil).InsertFile), ctx, arg)
 }
 
+// InsertFileVersion mocks base method.
+func (m *MockQuerier) InsertFileVersion(ctx context.Context, arg sqlc.InsertFileVersionParams) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertFileVersion", ctx, arg)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertFileVersion indicates an expected call of InsertFileVersion.
+func (mr *MockQuerierMockRecorder) InsertFileVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertFileVersion", reflect.TypeOf((*MockQuerier)(nil).InsertFileVersion), ctx, arg)
+}
+
 // InsertPublicShare mocks base method.
 func (m *MockQuerier) InsertPublicShare(ctx context.Context, arg sqlc.InsertPublicShareParams) (sqlc.Share, error) {
 	m.ctrl.T.Helper()
@@ -1784,6 +1932,21 @@ func (mr *MockQuerierMockRecorder) ListAPIKeyScopes(ctx, apiKeyID any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAPIKeyScopes", reflect.TypeOf((*MockQuerier)(nil).ListAPIKeyScopes), ctx, apiKeyID)
 }
 
+// ListAllWorkspaceFileVersionStorageKeys mocks base method.
+func (m *MockQuerier) ListAllWorkspaceFileVersionStorageKeys(ctx context.Context, workspaceFileID uuid.NullUUID) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAllWorkspaceFileVersionStorageKeys", ctx, workspaceFileID)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAllWorkspaceFileVersionStorageKeys indicates an expected call of ListAllWorkspaceFileVersionStorageKeys.
+func (mr *MockQuerierMockRecorder) ListAllWorkspaceFileVersionStorageKeys(ctx, workspaceFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAllWorkspaceFileVersionStorageKeys", reflect.TypeOf((*MockQuerier)(nil).ListAllWorkspaceFileVersionStorageKeys), ctx, workspaceFileID)
+}
+
 // ListFileIDsWithoutPrivateToken mocks base method.
 func (m *MockQuerier) ListFileIDsWithoutPrivateToken(ctx context.Context) ([]int32, error) {
 	m.ctrl.T.Helper()
@@ -1812,6 +1975,36 @@ func (m *MockQuerier) ListFileUploadPartsByUploadID(ctx context.Context, uploadI
 func (mr *MockQuerierMockRecorder) ListFileUploadPartsByUploadID(ctx, uploadID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFileUploadPartsByUploadID", reflect.TypeOf((*MockQuerier)(nil).ListFileUploadPartsByUploadID), ctx, uploadID)
+}
+
+// ListPersonalFileVersionStorageKeys mocks base method.
+func (m *MockQuerier) ListPersonalFileVersionStorageKeys(ctx context.Context, personalFileID sql.NullInt32) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListPersonalFileVersionStorageKeys", ctx, personalFileID)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPersonalFileVersionStorageKeys indicates an expected call of ListPersonalFileVersionStorageKeys.
+func (mr *MockQuerierMockRecorder) ListPersonalFileVersionStorageKeys(ctx, personalFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPersonalFileVersionStorageKeys", reflect.TypeOf((*MockQuerier)(nil).ListPersonalFileVersionStorageKeys), ctx, personalFileID)
+}
+
+// ListPersonalFileVersions mocks base method.
+func (m *MockQuerier) ListPersonalFileVersions(ctx context.Context, arg sqlc.ListPersonalFileVersionsParams) ([]sqlc.ListPersonalFileVersionsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListPersonalFileVersions", ctx, arg)
+	ret0, _ := ret[0].([]sqlc.ListPersonalFileVersionsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPersonalFileVersions indicates an expected call of ListPersonalFileVersions.
+func (mr *MockQuerierMockRecorder) ListPersonalFileVersions(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPersonalFileVersions", reflect.TypeOf((*MockQuerier)(nil).ListPersonalFileVersions), ctx, arg)
 }
 
 // ListPlansAdmin mocks base method.
@@ -1889,6 +2082,36 @@ func (mr *MockQuerierMockRecorder) ListWorkspaceAPIKeys(ctx, workspaceID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkspaceAPIKeys", reflect.TypeOf((*MockQuerier)(nil).ListWorkspaceAPIKeys), ctx, workspaceID)
 }
 
+// ListWorkspaceFileVersionStorageKeys mocks base method.
+func (m *MockQuerier) ListWorkspaceFileVersionStorageKeys(ctx context.Context, workspaceFileID uuid.NullUUID) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListWorkspaceFileVersionStorageKeys", ctx, workspaceFileID)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListWorkspaceFileVersionStorageKeys indicates an expected call of ListWorkspaceFileVersionStorageKeys.
+func (mr *MockQuerierMockRecorder) ListWorkspaceFileVersionStorageKeys(ctx, workspaceFileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkspaceFileVersionStorageKeys", reflect.TypeOf((*MockQuerier)(nil).ListWorkspaceFileVersionStorageKeys), ctx, workspaceFileID)
+}
+
+// ListWorkspaceFileVersions mocks base method.
+func (m *MockQuerier) ListWorkspaceFileVersions(ctx context.Context, arg sqlc.ListWorkspaceFileVersionsParams) ([]sqlc.ListWorkspaceFileVersionsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListWorkspaceFileVersions", ctx, arg)
+	ret0, _ := ret[0].([]sqlc.ListWorkspaceFileVersionsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListWorkspaceFileVersions indicates an expected call of ListWorkspaceFileVersions.
+func (mr *MockQuerierMockRecorder) ListWorkspaceFileVersions(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkspaceFileVersions", reflect.TypeOf((*MockQuerier)(nil).ListWorkspaceFileVersions), ctx, arg)
+}
+
 // ListWorkspaceIDsByOwner mocks base method.
 func (m *MockQuerier) ListWorkspaceIDsByOwner(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -1919,6 +2142,36 @@ func (mr *MockQuerierMockRecorder) ListWorkspaceObjectKeysByUploader(ctx, upload
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkspaceObjectKeysByUploader", reflect.TypeOf((*MockQuerier)(nil).ListWorkspaceObjectKeysByUploader), ctx, uploadedBy)
 }
 
+// LockFileByIDAndOwner mocks base method.
+func (m *MockQuerier) LockFileByIDAndOwner(ctx context.Context, arg sqlc.LockFileByIDAndOwnerParams) (sqlc.File, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockFileByIDAndOwner", ctx, arg)
+	ret0, _ := ret[0].(sqlc.File)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockFileByIDAndOwner indicates an expected call of LockFileByIDAndOwner.
+func (mr *MockQuerierMockRecorder) LockFileByIDAndOwner(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockFileByIDAndOwner", reflect.TypeOf((*MockQuerier)(nil).LockFileByIDAndOwner), ctx, arg)
+}
+
+// LockFileByOwnerAndName mocks base method.
+func (m *MockQuerier) LockFileByOwnerAndName(ctx context.Context, arg sqlc.LockFileByOwnerAndNameParams) (sqlc.File, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockFileByOwnerAndName", ctx, arg)
+	ret0, _ := ret[0].(sqlc.File)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockFileByOwnerAndName indicates an expected call of LockFileByOwnerAndName.
+func (mr *MockQuerierMockRecorder) LockFileByOwnerAndName(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockFileByOwnerAndName", reflect.TypeOf((*MockQuerier)(nil).LockFileByOwnerAndName), ctx, arg)
+}
+
 // LockUserForUpdate mocks base method.
 func (m *MockQuerier) LockUserForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -1947,6 +2200,21 @@ func (m *MockQuerier) LockWorkspace(ctx context.Context, id uuid.UUID) (uuid.UUI
 func (mr *MockQuerierMockRecorder) LockWorkspace(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockWorkspace", reflect.TypeOf((*MockQuerier)(nil).LockWorkspace), ctx, id)
+}
+
+// LockWorkspaceFileByName mocks base method.
+func (m *MockQuerier) LockWorkspaceFileByName(ctx context.Context, arg sqlc.LockWorkspaceFileByNameParams) (sqlc.WorkspaceFile, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockWorkspaceFileByName", ctx, arg)
+	ret0, _ := ret[0].(sqlc.WorkspaceFile)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockWorkspaceFileByName indicates an expected call of LockWorkspaceFileByName.
+func (mr *MockQuerierMockRecorder) LockWorkspaceFileByName(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockWorkspaceFileByName", reflect.TypeOf((*MockQuerier)(nil).LockWorkspaceFileByName), ctx, arg)
 }
 
 // MarkShareSeen mocks base method.
@@ -2186,6 +2454,35 @@ func (mr *MockQuerierMockRecorder) ServerCapacitySummary(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ServerCapacitySummary", reflect.TypeOf((*MockQuerier)(nil).ServerCapacitySummary), ctx)
 }
 
+// SetFileVersionComment mocks base method.
+func (m *MockQuerier) SetFileVersionComment(ctx context.Context, arg sqlc.SetFileVersionCommentParams) (sqlc.FileVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetFileVersionComment", ctx, arg)
+	ret0, _ := ret[0].(sqlc.FileVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetFileVersionComment indicates an expected call of SetFileVersionComment.
+func (mr *MockQuerierMockRecorder) SetFileVersionComment(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetFileVersionComment", reflect.TypeOf((*MockQuerier)(nil).SetFileVersionComment), ctx, arg)
+}
+
+// UpdateFileCurrentContent mocks base method.
+func (m *MockQuerier) UpdateFileCurrentContent(ctx context.Context, arg sqlc.UpdateFileCurrentContentParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateFileCurrentContent", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateFileCurrentContent indicates an expected call of UpdateFileCurrentContent.
+func (mr *MockQuerierMockRecorder) UpdateFileCurrentContent(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFileCurrentContent", reflect.TypeOf((*MockQuerier)(nil).UpdateFileCurrentContent), ctx, arg)
+}
+
 // UpdateFileNameByID mocks base method.
 func (m *MockQuerier) UpdateFileNameByID(ctx context.Context, arg sqlc.UpdateFileNameByIDParams) error {
 	m.ctrl.T.Helper()
@@ -2327,6 +2624,20 @@ func (m *MockQuerier) UpdateUserPlan(ctx context.Context, arg sqlc.UpdateUserPla
 func (mr *MockQuerierMockRecorder) UpdateUserPlan(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserPlan", reflect.TypeOf((*MockQuerier)(nil).UpdateUserPlan), ctx, arg)
+}
+
+// UpdateWorkspaceFileCurrentContent mocks base method.
+func (m *MockQuerier) UpdateWorkspaceFileCurrentContent(ctx context.Context, arg sqlc.UpdateWorkspaceFileCurrentContentParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateWorkspaceFileCurrentContent", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateWorkspaceFileCurrentContent indicates an expected call of UpdateWorkspaceFileCurrentContent.
+func (mr *MockQuerierMockRecorder) UpdateWorkspaceFileCurrentContent(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkspaceFileCurrentContent", reflect.TypeOf((*MockQuerier)(nil).UpdateWorkspaceFileCurrentContent), ctx, arg)
 }
 
 // UpdateWorkspaceFileName mocks base method.

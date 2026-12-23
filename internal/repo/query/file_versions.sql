@@ -1,0 +1,106 @@
+-- name: InsertFileVersion :one
+INSERT INTO file_versions (
+  id,
+  personal_file_id,
+  workspace_file_id,
+  version_number,
+  storage_key,
+  size,
+  mime_type,
+  checksum,
+  created_by,
+  source_version_id,
+  comment,
+  is_current
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING *;
+
+-- name: ClearCurrentPersonalFileVersion :exec
+UPDATE file_versions
+SET is_current = false
+WHERE personal_file_id = $1
+  AND is_current;
+
+-- name: ClearCurrentWorkspaceFileVersion :exec
+UPDATE file_versions
+SET is_current = false
+WHERE workspace_file_id = $1
+  AND is_current;
+
+-- name: GetCurrentPersonalFileVersion :one
+SELECT * FROM file_versions
+WHERE personal_file_id = $1
+  AND is_current;
+
+-- name: GetCurrentWorkspaceFileVersion :one
+SELECT * FROM file_versions
+WHERE workspace_file_id = $1
+  AND is_current;
+
+-- name: GetPersonalFileVersion :one
+SELECT * FROM file_versions
+WHERE personal_file_id = $1
+  AND id = $2;
+
+-- name: GetWorkspaceFileVersion :one
+SELECT * FROM file_versions
+WHERE workspace_file_id = $1
+  AND id = $2;
+
+-- name: ListPersonalFileVersions :many
+SELECT
+  fv.*,
+  COALESCE(u.user_email, '') AS uploader_email
+FROM file_versions fv
+LEFT JOIN users u ON u.id = fv.created_by
+WHERE fv.personal_file_id = $1
+  AND (sqlc.arg(before_version_number)::INTEGER = 0 OR fv.version_number < sqlc.arg(before_version_number))
+ORDER BY fv.version_number DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListWorkspaceFileVersions :many
+SELECT
+  fv.*,
+  COALESCE(u.user_email, '') AS uploader_email
+FROM file_versions fv
+LEFT JOIN users u ON u.id = fv.created_by
+WHERE fv.workspace_file_id = $1
+  AND (sqlc.arg(before_version_number)::INTEGER = 0 OR fv.version_number < sqlc.arg(before_version_number))
+ORDER BY fv.version_number DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: DeletePersonalFileVersion :execrows
+DELETE FROM file_versions
+WHERE personal_file_id = $1
+  AND id = $2
+  AND NOT is_current;
+
+-- name: DeleteWorkspaceFileVersion :execrows
+DELETE FROM file_versions
+WHERE workspace_file_id = $1
+  AND id = $2
+  AND NOT is_current;
+
+-- name: SetFileVersionComment :one
+UPDATE file_versions
+SET comment = $2
+WHERE id = $1
+RETURNING *;
+
+-- name: ListPersonalFileVersionStorageKeys :many
+SELECT storage_key
+FROM file_versions
+WHERE personal_file_id = $1
+ORDER BY version_number;
+
+-- name: ListWorkspaceFileVersionStorageKeys :many
+SELECT storage_key
+FROM file_versions
+WHERE workspace_file_id = $1
+ORDER BY version_number;
+
+-- name: ListAllWorkspaceFileVersionStorageKeys :many
+SELECT storage_key
+FROM file_versions
+WHERE workspace_file_id = $1;
