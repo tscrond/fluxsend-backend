@@ -133,6 +133,38 @@ func TestWorkspaceFileService_GetWorkspaceFilesTree_VirtualFolder(t *testing.T) 
 	assert.Equal(t, "docs", tree.Folders[0].Name)
 }
 
+func TestWorkspaceFileService_GetWorkspaceFilesTree_ComputesRecursiveFolderSizes(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := mocks.NewMockQuerier(ctrl)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := NewWorkspaceFileService(zap.NewNop().Sugar(), q, stor)
+
+	wsID := uuid.New()
+	uploader := uuid.New()
+	now := time.Now()
+
+	allFiles := []sqlc.WorkspaceFile{
+		{ID: uuid.New(), WorkspaceID: wsID, UploadedBy: uploader, FileName: "one.txt", FileType: sql.NullString{Valid: true, String: "text/plain"}, Size: 100, Path: "/docs", CreatedAt: now},
+		{ID: uuid.New(), WorkspaceID: wsID, UploadedBy: uploader, FileName: "two.txt", FileType: sql.NullString{Valid: true, String: "text/plain"}, Size: 200, Path: "/docs/sub", CreatedAt: now},
+		{ID: uuid.New(), WorkspaceID: wsID, UploadedBy: uploader, FileName: "three.txt", FileType: sql.NullString{Valid: true, String: "text/plain"}, Size: 400, Path: "/docs_other", CreatedAt: now},
+		{ID: uuid.New(), WorkspaceID: wsID, UploadedBy: uploader, FileName: "root.txt", FileType: sql.NullString{Valid: true, String: "text/plain"}, Size: 800, Path: "/", CreatedAt: now},
+	}
+
+	q.EXPECT().GetWorkspaceFiles(gomock.Any(), wsID).Return(allFiles, nil)
+	q.EXPECT().GetWorkspaceFoldersAtPathWithCreators(gomock.Any(),
+		sqlc.GetWorkspaceFoldersAtPathWithCreatorsParams{WorkspaceID: wsID, Path: "/"}).
+		Return([]sqlc.GetWorkspaceFoldersAtPathWithCreatorsRow{}, nil)
+	q.EXPECT().GetWorkspaceFilesAtPathWithUploaders(gomock.Any(),
+		sqlc.GetWorkspaceFilesAtPathWithUploadersParams{WorkspaceID: wsID, Path: "/"}).
+		Return([]sqlc.GetWorkspaceFilesAtPathWithUploadersRow{}, nil)
+
+	tree, err := svc.GetWorkspaceFilesTree(context.Background(), wsID, "/")
+	require.NoError(t, err)
+	require.Len(t, tree.Folders, 2)
+	assert.Equal(t, WorkspaceFolderTreeEntry{Name: "docs", Size: 300}, tree.Folders[0])
+	assert.Equal(t, WorkspaceFolderTreeEntry{Name: "docs_other", Size: 400}, tree.Folders[1])
+}
+
 func TestWorkspaceFileService_CreateWorkspaceFiles_RejectsQuotaAndCleansObject(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
