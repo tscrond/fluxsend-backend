@@ -400,6 +400,26 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-service_FileVersionPage:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.FileVersionPage'
+      status:
+        example: 200
+        type: integer
+    type: object
+  api.APIResponse-service_FileVersionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.FileVersionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-service_FilesTree:
     properties:
       msg:
@@ -1165,6 +1185,42 @@ definitions:
       size:
         type: integer
     type: object
+  service.FileVersionPage:
+    properties:
+      next_cursor:
+        type: string
+      versions:
+        items:
+          $ref: '#/definitions/service.FileVersionResult'
+        type: array
+    type: object
+  service.FileVersionResult:
+    properties:
+      checksum:
+        type: string
+      comment:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      created_by_email:
+        type: string
+      file_id:
+        type: string
+      id:
+        type: string
+      is_current:
+        type: boolean
+      mime_type:
+        type: string
+      size:
+        type: integer
+      source_version_id:
+        type: string
+      version_number:
+        type: integer
+    type: object
   service.FilesTree:
     properties:
       files:
@@ -1787,6 +1843,125 @@ paths:
       summary: Edit file note
       tags:
       - Files
+  /api/files/{file_id}/versions:
+    get:
+      description: Returns immutable versions of a personal file, newest first.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Maximum versions to return (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Version-number cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List personal file versions
+      tags:
+      - Files
+  /api/files/{file_id}/versions/{version_id}:
+    get:
+      description: Returns immutable metadata for one retained personal-file version.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get personal file version
+      tags:
+      - Files
+  /api/files/{file_id}/versions/{version_id}/download:
+    get:
+      description: Resolves a short-lived authorized URL for one retained version.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      responses:
+        "302":
+          description: Redirect to the signed URL
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Download personal file version
+      tags:
+      - Downloads
   /api/files/delete:
     delete:
       description: Deletes a file from the authenticated user's personal storage.
@@ -2559,6 +2734,140 @@ paths:
       summary: Get user statistics
       tags:
       - User
+  /api/workspaces/{workspace_id}/files/{file_id}/versions:
+    get:
+      description: Returns immutable versions of a workspace file, newest first.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Maximum versions to return (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Version-number cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List workspace file versions
+      tags:
+      - Workspace Files
+  /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}:
+    get:
+      description: Returns immutable metadata for one retained workspace-file version.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get workspace file version
+      tags:
+      - Workspace Files
+  /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download:
+    get:
+      description: Resolves a short-lived authorized URL for one retained version.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      responses:
+        "302":
+          description: Redirect to the signed URL
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Download workspace file version
+      tags:
+      - Downloads
   /api/workspaces/{workspace_id}/files/delete:
     delete:
       description: Deletes a workspace file when the caller has write access.

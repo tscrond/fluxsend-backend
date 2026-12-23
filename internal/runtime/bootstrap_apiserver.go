@@ -99,6 +99,7 @@ func BuildAPIServer(log *zap.SugaredLogger, apiConfig *config.APIServerConfig, r
 			Metrics:          runtime.Metrics,
 			Repository:       runtime.Repository,
 			Files:            runtime.FileService,
+			Versions:         runtime.FileVersionService,
 			Shares:           runtime.ShareService,
 			Users:            runtime.UserService,
 			Workspaces:       runtime.WorkspaceService,

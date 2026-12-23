@@ -23,6 +23,7 @@ type baseRuntime struct {
 	EmailSender            mailtypes.EmailSender
 	HTMLSanitizationPolicy *bluemonday.Policy
 	FileService            service.FileService
+	FileVersionService     service.FileVersionService
 	ShareService           service.ShareService
 	UserService            service.UserService
 	WorkspaceService       service.WorkspaceService
@@ -123,6 +124,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 	emailSender = metrics.WrapEmailSender(baseConfig.Mail.Provider, emailSender)
 
 	fileSvc := service.NewFileService(log, repository.Queries(), bucketHandler, htmlSanitizationPolicy, repository)
+	fileVersionSvc := service.NewFileVersionService(log, repository.Queries(), bucketHandler)
 	shareSvc := service.NewShareService(log, repository.Queries(), repository, bucketHandler, cloudFrontSigner, emailSender, baseConfig.BackendEndpoint, baseConfig.FrontendEndpoint, baseConfig.MailFrom)
 	userSvc := service.NewUserService(log, repository.Queries(), bucketHandler)
 	workspaceSvc := service.NewWorkspaceService(log, repository.Queries(), repository, bucketHandler)
@@ -140,6 +142,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 		EmailSender:            emailSender,
 		HTMLSanitizationPolicy: htmlSanitizationPolicy,
 		FileService:            fileSvc,
+		FileVersionService:     fileVersionSvc,
 		ShareService:           shareSvc,
 		UserService:            userSvc,
 		WorkspaceService:       workspaceSvc,
