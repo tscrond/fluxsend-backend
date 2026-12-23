@@ -340,6 +340,8 @@ func writeVersionError(w http.ResponseWriter, err error) {
 		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_cursor")
 	case errors.Is(err, service.ErrVersionConflict):
 		pkg.WriteJSONResponse(w, http.StatusConflict, "", "version_conflict")
+	case errors.Is(err, service.ErrFileVersionIsCurrent):
+		pkg.WriteJSONResponse(w, http.StatusConflict, "", "current_version_delete_forbidden")
 	case errors.Is(err, service.ErrFileVersionNotFound):
 		pkg.WriteJSONResponse(w, http.StatusNotFound, "", "version_not_found")
 	case errors.Is(err, service.ErrWsForbidden):
