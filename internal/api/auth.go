@@ -1435,10 +1435,6 @@ func (s *APIServer) authMiddleware(next http.Handler) http.Handler {
 			},
 		)
 
-		if err := s.bucketHandler.CreateBucketIfNotExists(ctx, user.ID.String()); err != nil {
-			log.Warnw("failed to create bucket in middleware", "user", user.ID, "error", err)
-		}
-
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
