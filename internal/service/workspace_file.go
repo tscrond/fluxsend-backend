@@ -628,6 +628,7 @@ func (w *workspaceFileService) GetWorkspaceFilesTree(ctx context.Context, worksp
 	}
 
 	foldersSet := map[string]struct{}{}
+	folderSizes := make(map[string]int64)
 	for _, entry := range all {
 		if entry.FileType.String == "inode/directory" {
 			if entry.Path == path {
@@ -637,6 +638,7 @@ func (w *workspaceFileService) GetWorkspaceFilesTree(ctx context.Context, worksp
 		}
 		if child, ok := wsChildFolder(entry.Path, path); ok {
 			foldersSet[child] = struct{}{}
+			folderSizes[child] += entry.Size
 		}
 	}
 
@@ -677,25 +679,6 @@ func (w *workspaceFileService) GetWorkspaceFilesTree(ctx context.Context, worksp
 			UploadedByEmail: entry.UploaderEmail,
 			CreatedAt:       entry.CreatedAt.String(),
 		})
-	}
-
-	// Compute recursive size for each folder by summing real-file sizes from `all`.
-	folderSizes := make(map[string]int64, len(foldersSet))
-	for _, entry := range all {
-		if entry.FileType.String == "inode/directory" {
-			continue
-		}
-		for name := range foldersSet {
-			folderPath := path
-			if path == "/" {
-				folderPath = "/" + name
-			} else {
-				folderPath = path + "/" + name
-			}
-			if entry.Path == folderPath || strings.HasPrefix(entry.Path, folderPath+"/") {
-				folderSizes[name] += entry.Size
-			}
-		}
 	}
 
 	folders := make([]WorkspaceFolderTreeEntry, 0, len(foldersSet))
