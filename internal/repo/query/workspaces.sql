@@ -138,7 +138,9 @@ usage AS (
     WHERE workspace_id = $1
 ),
 storage_usage AS (
-    SELECT COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
     FROM file_versions fv
     JOIN workspace_files wf ON wf.id = fv.workspace_file_id
     WHERE wf.workspace_id = $1
@@ -160,7 +162,11 @@ SELECT
     (su.total_bytes + sqlc.arg(incoming_bytes)::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
     (u.folder_count + sqlc.arg(incoming_folders)::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
     (m.member_count + sqlc.arg(incoming_members)::BIGINT > pl.max_users_workspace)              AS users_exceeded,
-    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
+    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded,
+    su.total_bytes,
+    su.current_bytes,
+    (su.total_bytes - su.current_bytes)::BIGINT AS history_bytes,
+    pl.max_total_storage_bytes_workspace
 FROM usage u, storage_usage su, plan pl, members m, api_keys a;
 
 -- name: GetWorkspaceQuotaDetails :one

@@ -157,6 +157,104 @@ func (q *Queries) GetLatestWorkspaceFileVersionNumber(ctx context.Context, works
 	return column_1, err
 }
 
+const getOldestRemovablePersonalFileVersion = `-- name: GetOldestRemovablePersonalFileVersion :one
+SELECT
+  fv.id AS version_id,
+  fv.personal_file_id,
+  f.file_name,
+  fv.version_number,
+  fv.size,
+  fv.created_at
+FROM file_versions fv
+JOIN files f ON f.id = fv.personal_file_id
+WHERE f.owner_id = $1
+  AND NOT fv.is_current
+  AND (
+    NOT $2::BOOLEAN
+    OR fv.id <> $3
+  )
+ORDER BY fv.created_at, fv.version_number, fv.id
+LIMIT 1
+`
+
+type GetOldestRemovablePersonalFileVersionParams struct {
+	OwnerID           uuid.UUID `json:"owner_id"`
+	ExcludeVersionID  bool      `json:"exclude_version_id"`
+	ExcludedVersionID uuid.UUID `json:"excluded_version_id"`
+}
+
+type GetOldestRemovablePersonalFileVersionRow struct {
+	VersionID      uuid.UUID     `json:"version_id"`
+	PersonalFileID sql.NullInt32 `json:"personal_file_id"`
+	FileName       string        `json:"file_name"`
+	VersionNumber  int32         `json:"version_number"`
+	Size           int64         `json:"size"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
+func (q *Queries) GetOldestRemovablePersonalFileVersion(ctx context.Context, arg GetOldestRemovablePersonalFileVersionParams) (GetOldestRemovablePersonalFileVersionRow, error) {
+	row := q.db.QueryRowContext(ctx, getOldestRemovablePersonalFileVersion, arg.OwnerID, arg.ExcludeVersionID, arg.ExcludedVersionID)
+	var i GetOldestRemovablePersonalFileVersionRow
+	err := row.Scan(
+		&i.VersionID,
+		&i.PersonalFileID,
+		&i.FileName,
+		&i.VersionNumber,
+		&i.Size,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getOldestRemovableWorkspaceFileVersion = `-- name: GetOldestRemovableWorkspaceFileVersion :one
+SELECT
+  fv.id AS version_id,
+  fv.workspace_file_id,
+  wf.file_name,
+  fv.version_number,
+  fv.size,
+  fv.created_at
+FROM file_versions fv
+JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+WHERE wf.workspace_id = $1
+  AND NOT fv.is_current
+  AND (
+    NOT $2::BOOLEAN
+    OR fv.id <> $3
+  )
+ORDER BY fv.created_at, fv.version_number, fv.id
+LIMIT 1
+`
+
+type GetOldestRemovableWorkspaceFileVersionParams struct {
+	WorkspaceID       uuid.UUID `json:"workspace_id"`
+	ExcludeVersionID  bool      `json:"exclude_version_id"`
+	ExcludedVersionID uuid.UUID `json:"excluded_version_id"`
+}
+
+type GetOldestRemovableWorkspaceFileVersionRow struct {
+	VersionID       uuid.UUID     `json:"version_id"`
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	FileName        string        `json:"file_name"`
+	VersionNumber   int32         `json:"version_number"`
+	Size            int64         `json:"size"`
+	CreatedAt       time.Time     `json:"created_at"`
+}
+
+func (q *Queries) GetOldestRemovableWorkspaceFileVersion(ctx context.Context, arg GetOldestRemovableWorkspaceFileVersionParams) (GetOldestRemovableWorkspaceFileVersionRow, error) {
+	row := q.db.QueryRowContext(ctx, getOldestRemovableWorkspaceFileVersion, arg.WorkspaceID, arg.ExcludeVersionID, arg.ExcludedVersionID)
+	var i GetOldestRemovableWorkspaceFileVersionRow
+	err := row.Scan(
+		&i.VersionID,
+		&i.WorkspaceFileID,
+		&i.FileName,
+		&i.VersionNumber,
+		&i.Size,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPersonalFileVersion = `-- name: GetPersonalFileVersion :one
 SELECT id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current FROM file_versions
 WHERE personal_file_id = $1

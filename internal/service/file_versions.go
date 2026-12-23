@@ -258,7 +258,7 @@ func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID 
 	if err != nil {
 		return nil, err
 	}
-	if err := uploadQuotaError(quota); err != nil {
+	if err := personalUploadQuotaError(ctx, txq, userID, quota, source.Size, &sourceVersionID); err != nil {
 		return nil, err
 	}
 	latest, err := txq.GetLatestPersonalFileVersionNumber(ctx, sql.NullInt32{Int32: fileID, Valid: true})
@@ -594,7 +594,7 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 	if err != nil {
 		return nil, err
 	}
-	if err := workspaceFileQuotaError(quota); err != nil {
+	if err := workspaceUploadQuotaError(ctx, txq, workspaceID, quota, source.Size, &sourceVersionID); err != nil {
 		return nil, err
 	}
 	latest, err := txq.GetLatestWorkspaceFileVersionNumber(ctx, uuid.NullUUID{UUID: fileID, Valid: true})

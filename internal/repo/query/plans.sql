@@ -100,7 +100,8 @@ SELECT
     ) > p.max_files_sent_per_day AS daily_exceeded,
     s.current_bytes,
     (s.total_bytes - s.current_bytes)::BIGINT AS history_bytes,
-    s.total_bytes
+    s.total_bytes,
+    p.max_total_storage_bytes
 FROM users usr
 JOIN plans p ON p.id = usr.plan_id
 JOIN usage u ON true

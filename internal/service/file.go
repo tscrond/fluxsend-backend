@@ -321,7 +321,7 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota check failure")
 		return nil, err
 	}
-	if err := uploadQuotaError(quota); err != nil {
+	if err := personalUploadQuotaError(ctx, txq, upload.OwnerID, quota, uploadedSize, nil); err != nil {
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "quota exceeded")
 		return nil, err
 	}
@@ -563,7 +563,7 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 		cleanupObject("quota check failure")
 		return err
 	}
-	if err := uploadQuotaError(quota); err != nil {
+	if err := personalUploadQuotaError(ctx, txq, fd.OwnerUserID, quota, result.Size, nil); err != nil {
 		cleanupObject("quota exceeded")
 		return err
 	}
@@ -590,18 +590,6 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 	}
 	committed = true
 	logger.FromContext(ctx).Infow("file uploaded", "file", fileName, "checksum", file.Md5Checksum)
-	return nil
-}
-
-func uploadQuotaError(quota sqlc.CheckUploadQuotaIncomingRow) error {
-	switch {
-	case quota.FilesExceeded:
-		return ErrFileQuotaExceeded
-	case quota.StorageExceeded:
-		return ErrStorageQuotaExceeded
-	case quota.DailyExceeded:
-		return ErrDailyUploadQuotaExceeded
-	}
 	return nil
 }
 

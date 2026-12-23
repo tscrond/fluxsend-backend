@@ -100,6 +100,8 @@ type Querier interface {
 	GetLatestPersonalFileVersionNumber(ctx context.Context, personalFileID sql.NullInt32) (int32, error)
 	GetLatestWorkspaceFileVersionNumber(ctx context.Context, workspaceFileID uuid.NullUUID) (int32, error)
 	GetNoteForFileById(ctx context.Context, arg GetNoteForFileByIdParams) (Note, error)
+	GetOldestRemovablePersonalFileVersion(ctx context.Context, arg GetOldestRemovablePersonalFileVersionParams) (GetOldestRemovablePersonalFileVersionRow, error)
+	GetOldestRemovableWorkspaceFileVersion(ctx context.Context, arg GetOldestRemovableWorkspaceFileVersionParams) (GetOldestRemovableWorkspaceFileVersionRow, error)
 	GetPasswordCredentialsByUserId(ctx context.Context, userID uuid.UUID) (PasswordCredential, error)
 	GetPersonalFileVersion(ctx context.Context, arg GetPersonalFileVersionParams) (FileVersion, error)
 	GetPersonalFileVersionByID(ctx context.Context, id uuid.UUID) (FileVersion, error)

@@ -62,6 +62,9 @@ func (s *CoreHandlers) initWorkspaceUploadHandler(w http.ResponseWriter, r *http
 
 	folder := wsNormalizePathParam(req.Folder)
 	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, req.Size, workspaceQuotaChecks{files: true, storage: true}); err != nil {
+		if writeStorageQuotaResponse(w, err) {
+			return
+		}
 		if errors.Is(err, ErrWorkspaceFilesLimitExceeded) || errors.Is(err, ErrWorkspaceStorageLimitExceeded) {
 			s.metrics.RecordUploadSession("workspace", "failed")
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
@@ -333,6 +336,9 @@ func (s *CoreHandlers) uploadWorkspaceFile(w http.ResponseWriter, r *http.Reques
 	folder := wsNormalizePathParam(r.FormValue("folder"))
 
 	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, header.Size, workspaceQuotaChecks{files: true, storage: true}); err != nil {
+		if writeStorageQuotaResponse(w, err) {
+			return
+		}
 		if errors.Is(err, ErrWorkspaceFilesLimitExceeded) || errors.Is(err, ErrWorkspaceStorageLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {

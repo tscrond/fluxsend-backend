@@ -8,6 +8,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
+	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
+	"github.com/tscrond/fluxsend-backend/internal/service"
 )
 
 var ErrWorkspaceFilesLimitExceeded = errors.New("workspace files limit exceeded")
@@ -63,9 +65,14 @@ func (s *CoreHandlers) validateWorkspaceResourceLimits(ctx context.Context, work
 	case checks.storage && quota.TotalBytes+pendingBytes > quota.MaxTotalStorageBytesWorkspace:
 		s.recordQuotaRejection(ErrWorkspaceStorageLimitExceeded)
 		log.Warnw("plan limit exceeded: workspace storage", "workspace_id", workspaceID)
-		return map[string]any{
-			"msg": "This workspace has reached the maximum storage quota for your plan",
-		}, ErrWorkspaceStorageLimitExceeded
+		quotaRow := sqlc.CheckWorkspaceResourceQuotaRow{
+			StorageExceeded:               true,
+			CurrentBytes:                  quota.CurrentBytes,
+			HistoryBytes:                  quota.HistoryBytes,
+			TotalBytes:                    quota.TotalBytes,
+			MaxTotalStorageBytesWorkspace: quota.MaxTotalStorageBytesWorkspace,
+		}
+		return nil, service.WorkspaceUploadQuotaError(ctx, s.repository.Queries(), workspaceID, quotaRow, pendingBytes, nil)
 	case checks.folders && quota.FolderCount >= quota.MaxWorkspaceFolders:
 		s.recordQuotaRejection(ErrWorkspaceFoldersLimitExceeded)
 		log.Warnw("plan limit exceeded: workspace folders", "workspace_id", workspaceID)
