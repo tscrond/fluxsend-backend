@@ -5269,6 +5269,9 @@ const docTemplate = `{
                 "file_type": {
                     "type": "string"
                 },
+                "id": {
+                    "type": "integer"
+                },
                 "md5_checksum": {
                     "type": "string"
                 },

@@ -26,6 +26,7 @@ import (
 
 // FileTreeEntry describes a single file within the virtual filesystem tree.
 type FileTreeEntry struct {
+	ID          int32  `json:"id"`
 	Name        string `json:"name"`
 	FileType    string `json:"file_type"`
 	Size        int64  `json:"size"`
@@ -682,6 +683,7 @@ func (s *fileService) GetFilesTree(ctx context.Context, userID uuid.UUID, path s
 			continue
 		}
 		files = append(files, FileTreeEntry{
+			ID:          f.ID,
 			Name:        f.FileName,
 			FileType:    f.FileType.String,
 			Size:        f.Size.Int64,
