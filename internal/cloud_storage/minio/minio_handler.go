@@ -2,6 +2,8 @@ package minio
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -426,5 +428,23 @@ func (b *MinioBucketHandler) Close() error {
 }
 
 func (b *MinioBucketHandler) PutObject(ctx context.Context, bucket, key string, r io.Reader, size int64, contentType string) (*types.PutObjectResult, error) {
-	return nil, fmt.Errorf("%s: not implemented", "NotImplementedError")
+	userId := b.extractUserIdFromBucket(bucket)
+	objectKey := key
+	if userId != "" {
+		objectKey = s3Key(userId, key)
+	}
+
+	hasher := md5.New()
+	_, err := b.Client.PutObject(ctx, b.BaseBucketName, objectKey, io.TeeReader(r, hasher), size, minio.PutObjectOptions{
+		ContentType: contentType,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", types.ErrStorageUnavailable, err)
+	}
+
+	return &types.PutObjectResult{
+		MD5:         hex.EncodeToString(hasher.Sum(nil)),
+		Size:        size,
+		ContentType: contentType,
+	}, nil
 }

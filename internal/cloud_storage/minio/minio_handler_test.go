@@ -82,6 +82,58 @@ func TestPublicEndpointRequiresHTTPS(t *testing.T) {
 	}
 }
 
+func TestPutObjectUploadsWithUserPrefix(t *testing.T) {
+	var (
+		gotPath        string
+		gotBody        string
+		gotContentType string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		if r.URL.Query().Has("location") {
+			io.WriteString(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">us-east-1</LocationConstraint>`)
+			return
+		}
+		if r.Method != http.MethodPut {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("reading upload body: %v", err)
+		}
+		gotPath = r.URL.Path
+		gotBody = string(data)
+		gotContentType = r.Header.Get("Content-Type")
+		w.Header().Set("ETag", `"server-etag"`)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	handler := newTestHandler(t, srv.URL, "")
+	result, err := handler.PutObject(context.Background(), "fluxsend-user1", "object.txt", strings.NewReader("hello"), 5, "text/plain")
+	if err != nil {
+		t.Fatalf("PutObject() error = %v", err)
+	}
+
+	if gotPath != "/fluxsend/user1/object.txt" {
+		t.Errorf("put path = %q, want /fluxsend/user1/object.txt", gotPath)
+	}
+	if !strings.Contains(gotBody, "hello") {
+		t.Errorf("put body = %q, want it to contain hello", gotBody)
+	}
+	if gotContentType != "text/plain" {
+		t.Errorf("content type = %q, want text/plain", gotContentType)
+	}
+	if result.MD5 != "5d41402abc4b2a76b9719d911017c592" {
+		t.Errorf("MD5 = %q", result.MD5)
+	}
+	if result.Size != 5 || result.ContentType != "text/plain" {
+		t.Errorf("result = %+v", result)
+	}
+}
+
 func TestDeleteBucketRemovesEveryObjectVersion(t *testing.T) {
 	var events []string
 	var deleted []string

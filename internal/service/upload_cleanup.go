@@ -120,12 +120,7 @@ func (c *AbandonedUploadCleaner) CleanupOnce(ctx context.Context) (AbandonedUplo
 }
 
 func (c *AbandonedUploadCleaner) cleanupUpload(ctx context.Context, upload sqlc.FileUpload) error {
-	storageBackend := strings.TrimSpace(strings.ToLower(upload.StorageBackend))
-	if storageBackend == "" {
-		storageBackend = "s3"
-	}
-
-	if storageBackend == "s3" && upload.StorageUploadID.Valid && strings.TrimSpace(upload.StorageUploadID.String) != "" {
+	if upload.StorageUploadID.Valid && strings.TrimSpace(upload.StorageUploadID.String) != "" {
 		bucket, objectKey, err := c.resolveUploadStorageLocation(ctx, upload)
 		if err != nil {
 			return err

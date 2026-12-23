@@ -200,12 +200,7 @@ func (s *fileService) AbortUpload(ctx context.Context, uploadId string, userID u
 		return nil, err
 	}
 
-	storageBackend := strings.TrimSpace(strings.ToLower(abortedUpload.StorageBackend))
-	if storageBackend == "" {
-		storageBackend = "s3"
-	}
-
-	if storageBackend != "s3" || !abortedUpload.StorageUploadID.Valid || strings.TrimSpace(abortedUpload.StorageUploadID.String) == "" {
+	if !abortedUpload.StorageUploadID.Valid || strings.TrimSpace(abortedUpload.StorageUploadID.String) == "" {
 		if err := s.queries.DeleteFileUploadPartsByUploadID(ctx, abortedUpload.ID); err != nil {
 			return nil, err
 		}
@@ -266,14 +261,6 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 
 	if upload.Status != "uploading" {
 		return nil, ErrMultipartUploadClosed
-	}
-
-	storageBackend := strings.TrimSpace(strings.ToLower(upload.StorageBackend))
-	if storageBackend == "" {
-		storageBackend = "s3"
-	}
-	if storageBackend != "s3" {
-		return nil, ErrMultipartUploadUnsupported
 	}
 
 	if !upload.StorageUploadID.Valid || strings.TrimSpace(upload.StorageUploadID.String) == "" {
