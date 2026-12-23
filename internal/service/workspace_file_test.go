@@ -442,6 +442,45 @@ func TestWorkspaceFileService_RemoveWorkspaceFolder_ScopesToExactPrefix(t *testi
 	assert.NoError(t, err)
 }
 
+func TestWorkspaceFileService_RemoveWorkspaceFolder_ScopesPercentPrefix(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := mocks.NewMockQuerier(ctrl)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := NewWorkspaceFileService(zap.NewNop().Sugar(), q, stor)
+
+	wsID := uuid.New()
+	folderID := uuid.New()
+	ownerID := uuid.New()
+	insideID := uuid.New()
+	nestedID := uuid.New()
+	siblingID := uuid.New()
+	const bucket = "ws-bucket"
+
+	q.EXPECT().GetWorkspaceFolderByPathAndName(gomock.Any(), sqlc.GetWorkspaceFolderByPathAndNameParams{
+		WorkspaceID: wsID, Path: "/", FileName: "a%b",
+	}).Return(sqlc.WorkspaceFile{ID: folderID, UploadedBy: ownerID}, nil)
+	q.EXPECT().GetWorkspaceFiles(gomock.Any(), wsID).Return([]sqlc.WorkspaceFile{
+		{ID: insideID, Path: "/a%b", FileType: sql.NullString{Valid: true, String: "application/pdf"}, UploadedBy: ownerID},
+		{ID: nestedID, Path: "/a%b/sub", FileType: sql.NullString{Valid: true, String: "application/pdf"}, UploadedBy: ownerID},
+		{ID: siblingID, Path: "/axyb/sub", FileType: sql.NullString{Valid: true, String: "application/pdf"}, UploadedBy: ownerID},
+	}, nil)
+	stor.EXPECT().GetBucketBaseName().Return(bucket)
+	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+insideID.String(), bucket).Return(nil)
+	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), wsID.String()+"/"+nestedID.String(), bucket).Return(nil)
+	q.EXPECT().DeleteWorkspaceFilesByPath(gomock.Any(), sqlc.DeleteWorkspaceFilesByPathParams{
+		WorkspaceID: wsID, Path: "/a%b",
+	}).Return(nil)
+	q.EXPECT().DeleteWorkspaceFilesByPathPrefix(gomock.Any(), sqlc.DeleteWorkspaceFilesByPathPrefixParams{
+		WorkspaceID: wsID, Path: "/a%b/",
+	}).Return(nil)
+	q.EXPECT().DeleteWorkspaceFileById(gomock.Any(), sqlc.DeleteWorkspaceFileByIdParams{
+		ID: folderID, WorkspaceID: wsID,
+	}).Return(nil)
+
+	err := svc.RemoveWorkspaceFolder(context.Background(), wsID, "/a%b", ownerID, "owner")
+	assert.NoError(t, err)
+}
+
 func TestWorkspaceFileService_RemoveWorkspaceFolder_StorageErrorKeepsRows(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := mocks.NewMockQuerier(ctrl)
