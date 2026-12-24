@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,6 +32,41 @@ type memoryMultipartFile struct{ *bytes.Reader }
 
 func (memoryMultipartFile) Close() error { return nil }
 
+type nonEmptyStringMatcher struct{}
+
+func (nonEmptyStringMatcher) Match(value driver.Value) bool {
+	text, ok := value.(string)
+	return ok && strings.TrimSpace(text) != ""
+}
+
+type uuidCaptureMatcher struct {
+	value driver.Value
+}
+
+func (m *uuidCaptureMatcher) Match(value driver.Value) bool {
+	m.value = value
+	return value != nil
+}
+
+func (m *uuidCaptureMatcher) UUID(t *testing.T) uuid.UUID {
+	t.Helper()
+	switch value := m.value.(type) {
+	case uuid.UUID:
+		return value
+	case string:
+		parsed, err := uuid.Parse(value)
+		require.NoError(t, err)
+		return parsed
+	case []byte:
+		parsed, err := uuid.Parse(string(value))
+		require.NoError(t, err)
+		return parsed
+	default:
+		t.Fatalf("unexpected captured value type %T", m.value)
+		return uuid.Nil
+	}
+}
+
 // newFileTestSvc creates a FileService backed by the given mocks.
 func newFileTestSvc(q *mocks.MockQuerier, s *mocks.MockObjectStorage) FileService {
 	return NewFileService(zap.NewNop().Sugar(), q, s, bluemonday.UGCPolicy(), nil)
@@ -39,6 +75,45 @@ func newFileTestSvc(q *mocks.MockQuerier, s *mocks.MockObjectStorage) FileServic
 func newFileTestSvcWithRepository(db *sql.DB, s *mocks.MockObjectStorage) FileService {
 	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
 	return NewFileService(zap.NewNop().Sugar(), repository.Queries(), s, bluemonday.UGCPolicy(), repository)
+}
+
+func fileVersionSQLRows(versionID uuid.UUID, fileID int32, versionNumber int32, storageKey string, size int64, checksum string, current bool, createdAt time.Time) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "personal_file_id", "workspace_file_id", "version_number", "storage_key",
+		"size", "mime_type", "checksum", "created_by", "created_at", "source_version_id",
+		"comment", "is_current",
+	}).AddRow(
+		versionID,
+		sql.NullInt32{Int32: fileID, Valid: true},
+		uuid.NullUUID{},
+		versionNumber,
+		storageKey,
+		size,
+		sql.NullString{String: "application/pdf", Valid: true},
+		sql.NullString{String: checksum, Valid: checksum != ""},
+		uuid.NullUUID{},
+		createdAt,
+		uuid.NullUUID{},
+		sql.NullString{},
+		current,
+	)
+}
+
+func fileSQLRows(file sqlc.File) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
+		"owner_id", "storage_mapping", "created_at",
+	}).AddRow(
+		file.ID,
+		file.FileName,
+		file.FileType,
+		file.Size,
+		file.Md5Checksum,
+		file.PrivateDownloadToken,
+		file.OwnerID,
+		file.StorageMapping,
+		file.CreatedAt,
+	)
 }
 
 // --- GetFilesTree ----------------------------------------------------------
@@ -244,14 +319,10 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 	partTwoMetadata, err := json.Marshal(map[string]any{"etag": "etag-2"})
 	require.NoError(t, err)
 
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path FROM file_uploads\nWHERE id = $1\nORDER BY id\nLIMIT 1\n")).
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id FROM file_uploads\nWHERE id = $1\nORDER BY id\nLIMIT 1\n")).
 		WithArgs(uploadID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id", "storage_backend", "storage_upload_id", "storage_mapping", "file_name", "file_type", "expected_size", "uploaded_size", "status", "created_at", "updated_at", "workspace_id", "path"}).
-			AddRow(uploadID, ownerID, "s3", "storage-upload-1", storageMapping, "docs/report.pdf", "application/pdf", int64(8), int64(0), "uploading", createdAt, createdAt, nil, "/"))
-
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
-		WithArgs(ownerID, "docs/report.pdf").
-		WillReturnError(sql.ErrNoRows)
+		WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id", "storage_backend", "storage_upload_id", "storage_mapping", "file_name", "file_type", "expected_size", "uploaded_size", "status", "created_at", "updated_at", "workspace_id", "path", "result_version_id"}).
+			AddRow(uploadID, ownerID, "s3", "storage-upload-1", storageMapping, "docs/report.pdf", "application/pdf", int64(8), int64(0), "uploading", createdAt, createdAt, nil, "/", nil))
 
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, upload_id, part_number, storage_metadata, size, created_at FROM file_upload_parts\nWHERE upload_id = $1\nORDER BY part_number\n")).
 		WithArgs(uploadID).
@@ -279,15 +350,19 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 		WithArgs(ownerID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
-		WithArgs(ownerID, int64(8)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(false, false, false))
+		WithArgs(ownerID, int64(8), "docs/report.pdf").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
+	mock.ExpectQuery("LockFileByOwnerAndName|FROM files").
+		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at\n")).
-		WithArgs(ownerID, "docs/report.pdf", sql.NullString{Valid: true, String: "application/pdf"}, sql.NullInt64{Valid: true, Int64: 8}, "multipart-etag-2", sqlmock.AnyArg(), storageMapping).
+		WithArgs(ownerID, "docs/report.pdf", sql.NullString{Valid: true, String: "application/pdf"}, sql.NullInt64{Valid: true, Int64: 8}, "multipart-etag-2", nonEmptyStringMatcher{}, storageMapping).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token", "owner_id", "storage_mapping", "created_at"}).
 			AddRow(int32(1), "docs/report.pdf", "application/pdf", int64(8), "multipart-etag-2", "private-token", ownerID, storageMapping, createdAt))
-	mock.ExpectQuery(regexp.QuoteMeta("UPDATE file_uploads\nSET\n  status = 'completed',\n  uploaded_size = $2,\n  updated_at = now()\nWHERE id = $1\n  AND status = 'uploading'\nRETURNING id\n")).
-		WithArgs(uploadID, int64(8)).
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WillReturnRows(fileVersionSQLRows(storageMapping, 1, 1, storageMapping.String(), 8, "multipart-etag-2", true, createdAt))
+	mock.ExpectQuery(regexp.QuoteMeta("UPDATE file_uploads\nSET\n  status = 'completed',\n  uploaded_size = $2,\n  result_version_id = $3,\n  updated_at = now()\nWHERE id = $1\n  AND status = 'uploading'\nRETURNING id\n")).
+		WithArgs(uploadID, int64(8), uuid.NullUUID{UUID: storageMapping, Valid: true}).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uploadID))
 	mock.ExpectCommit()
 
@@ -316,13 +391,10 @@ func TestFileService_CompleteUpload_RejectsQuotaAtCompletion(t *testing.T) {
 	metadata, err := json.Marshal(map[string]any{"etag": "etag-1"})
 	require.NoError(t, err)
 
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path FROM file_uploads\nWHERE id = $1\nORDER BY id\nLIMIT 1\n")).
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, owner_id, storage_backend, storage_upload_id, storage_mapping, file_name, file_type, expected_size, uploaded_size, status, created_at, updated_at, workspace_id, path, result_version_id FROM file_uploads\nWHERE id = $1\nORDER BY id\nLIMIT 1\n")).
 		WithArgs(uploadID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id", "storage_backend", "storage_upload_id", "storage_mapping", "file_name", "file_type", "expected_size", "uploaded_size", "status", "created_at", "updated_at", "workspace_id", "path"}).
-			AddRow(uploadID, ownerID, "s3", "storage-upload-1", storageMapping, "report.pdf", "application/pdf", int64(4), int64(0), "uploading", createdAt, createdAt, nil, "/"))
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
-		WithArgs(ownerID, "report.pdf").
-		WillReturnError(sql.ErrNoRows)
+		WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id", "storage_backend", "storage_upload_id", "storage_mapping", "file_name", "file_type", "expected_size", "uploaded_size", "status", "created_at", "updated_at", "workspace_id", "path", "result_version_id"}).
+			AddRow(uploadID, ownerID, "s3", "storage-upload-1", storageMapping, "report.pdf", "application/pdf", int64(4), int64(0), "uploading", createdAt, createdAt, nil, "/", nil))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, upload_id, part_number, storage_metadata, size, created_at FROM file_upload_parts\nWHERE upload_id = $1\nORDER BY part_number\n")).
 		WithArgs(uploadID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "upload_id", "part_number", "storage_metadata", "size", "created_at"}).
@@ -340,9 +412,9 @@ func TestFileService_CompleteUpload_RejectsQuotaAtCompletion(t *testing.T) {
 		WithArgs(ownerID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
-		WithArgs(ownerID, int64(4)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(true, false, false))
+		WithArgs(ownerID, int64(4), "report.pdf").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(true, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("UPDATE file_uploads").
 		WillReturnError(errors.New("cleanup marker"))
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping.String(), "fluxsend-internal-123").Return(nil)
@@ -365,9 +437,6 @@ func TestFileService_Upload_RejectsQuota(t *testing.T) {
 	ownerID := uuid.New()
 	storageMapping := gomock.Any()
 
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
-		WithArgs(ownerID, "doc.txt").
-		WillReturnError(sql.ErrNoRows)
 	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
 		WithArgs(ownerID).
@@ -380,9 +449,11 @@ func TestFileService_Upload_RejectsQuota(t *testing.T) {
 		WithArgs(ownerID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
-		WithArgs(ownerID, int64(5)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(false, true, false))
+		WithArgs(ownerID, int64(5), "doc.txt").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, true, false, int64(0), int64(0), int64(0), int64(100)))
+	mock.ExpectQuery("GetOldestRemovablePersonalFileVersion").
+		WillReturnError(sql.ErrNoRows)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageMapping, "fluxsend-internal-123").Return(nil)
 	mock.ExpectRollback()
 
@@ -407,9 +478,6 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 	ownerID := uuid.New()
 	commitErr := errors.New("commit outcome unknown")
 
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id, file_name, md5_checksum, storage_mapping\nFROM files\nWHERE owner_id = $1 AND file_name = $2\n")).
-		WithArgs(ownerID, "doc.txt").
-		WillReturnError(sql.ErrNoRows)
 	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
 		WithArgs(ownerID).
@@ -422,9 +490,11 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 		WithArgs(ownerID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
-		WithArgs(ownerID, int64(5)).
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(false, false, false))
+		WithArgs(ownerID, int64(5), "doc.txt").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
+	mock.ExpectQuery("LockFileByOwnerAndName").
+		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files")).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
@@ -433,6 +503,8 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 			int32(1), "doc.txt", sql.NullString{Valid: true, String: "text/plain"}, sql.NullInt64{Valid: true, Int64: 5},
 			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), time.Now(),
 		))
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WillReturnRows(fileVersionSQLRows(uuid.New(), 1, 1, uuid.NewString(), 5, "md5", true, time.Now()))
 	mock.ExpectCommit().WillReturnError(commitErr)
 
 	err = svc.Upload(context.Background(), &filedata.FileData{
@@ -442,6 +514,168 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 	})
 	require.ErrorIs(t, err, commitErr)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_Upload_CreatesFirstVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvcWithRepository(db, stor)
+
+	ownerID := uuid.New()
+	now := time.Now()
+	var storageMapping uuid.UUID
+
+	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_bucket"}).AddRow("fluxsend-internal-123"))
+	stor.EXPECT().PutObject(gomock.Any(), "fluxsend-internal-123", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, key string, _ io.Reader, _ int64, _ string) (*storagetypes.PutObjectResult, error) {
+			storageMapping = uuid.MustParse(key)
+			return &storagetypes.PutObjectResult{MD5: "md5", Size: 5, ContentType: "text/plain"}, nil
+		})
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(5), "doc.txt").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
+	mock.ExpectQuery("LockFileByOwnerAndName").WillReturnError(sql.ErrNoRows)
+	fileMappingCapture := &uuidCaptureMatcher{}
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files")).
+		WithArgs(
+			ownerID,
+			"doc.txt",
+			sql.NullString{Valid: true, String: "text/plain"},
+			sql.NullInt64{Valid: true, Int64: 5},
+			"md5",
+			nonEmptyStringMatcher{},
+			fileMappingCapture,
+		).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
+			"owner_id", "storage_mapping", "created_at",
+		}).AddRow(
+			int32(1), "doc.txt", sql.NullString{Valid: true, String: "text/plain"}, sql.NullInt64{Valid: true, Int64: 5},
+			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), now,
+		))
+	versionIDCapture := &uuidCaptureMatcher{}
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WithArgs(versionIDCapture, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(fileVersionSQLRows(uuid.New(), 1, 1, uuid.NewString(), 5, "md5", true, now))
+	mock.ExpectCommit()
+
+	err = svc.Upload(context.Background(), &filedata.FileData{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		OwnerUserID:    ownerID,
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, uuid.Nil, storageMapping)
+	assert.Equal(t, storageMapping, fileMappingCapture.UUID(t))
+	assert.Equal(t, storageMapping, versionIDCapture.UUID(t))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_Upload_AppendsVersionForExistingFile(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvcWithRepository(db, stor)
+
+	ownerID := uuid.New()
+	oldMapping := uuid.New()
+	now := time.Now()
+	file := sqlc.File{
+		ID:             7,
+		FileName:       "doc.txt",
+		OwnerID:        ownerID,
+		Md5Checksum:    "old-checksum",
+		StorageMapping: oldMapping,
+		CreatedAt:      now,
+	}
+
+	stor.EXPECT().GetBucketBaseName().Return("fluxsend")
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_bucket FROM users WHERE id = $1\n")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_bucket"}).AddRow("fluxsend-internal-123"))
+	var newVersionID uuid.UUID
+	stor.EXPECT().PutObject(gomock.Any(), "fluxsend-internal-123", gomock.Any(), gomock.Any(), int64(5), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, key string, _ io.Reader, _ int64, _ string) (*storagetypes.PutObjectResult, error) {
+			newVersionID = uuid.MustParse(key)
+			return &storagetypes.PutObjectResult{MD5: "new-checksum", Size: 5, ContentType: "text/plain"}, nil
+		})
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckUploadQuotaIncoming").
+		WithArgs(ownerID, int64(5), "doc.txt").
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(5), int64(0), int64(5), int64(1000)))
+	mock.ExpectQuery("LockFileByOwnerAndName").
+		WillReturnRows(fileSQLRows(file))
+	mock.ExpectQuery("GetCurrentPersonalFileVersion").
+		WillReturnRows(fileVersionSQLRows(uuid.New(), 7, 1, oldMapping.String(), 5, "old-checksum", true, now))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE file_versions\nSET is_current = false\nWHERE personal_file_id = $1\n  AND is_current")).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO file_versions").
+		WillReturnRows(fileVersionSQLRows(newVersionID, 7, 2, newVersionID.String(), 5, "new-checksum", true, now))
+	mock.ExpectExec("UPDATE files").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err = svc.Upload(context.Background(), &filedata.FileData{
+		MultipartFile:  memoryMultipartFile{bytes.NewReader([]byte("hello"))},
+		RequestHeaders: &multipart.FileHeader{Filename: "doc.txt", Size: 5},
+		OwnerUserID:    ownerID,
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, oldMapping, newVersionID)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFileService_CompleteUpload_CompletedRetryReturnsPublishedVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := mocks.NewMockQuerier(ctrl)
+	stor := mocks.NewMockObjectStorage(ctrl)
+	svc := newFileTestSvc(q, stor)
+
+	uploadID := uuid.New()
+	ownerID := uuid.New()
+	versionID := uuid.New()
+	q.EXPECT().GetFileUploadById(gomock.Any(), uploadID).Return(sqlc.FileUpload{
+		ID:              uploadID,
+		OwnerID:         ownerID,
+		FileName:        "renamed-after-publish.txt",
+		Status:          "completed",
+		ResultVersionID: uuid.NullUUID{UUID: versionID, Valid: true},
+	}, nil)
+	q.EXPECT().GetPersonalFileVersionByID(gomock.Any(), versionID).Return(sqlc.FileVersion{
+		ID:        versionID,
+		Size:      17,
+		Checksum:  sql.NullString{String: "published-checksum", Valid: true},
+		IsCurrent: true,
+	}, nil)
+
+	result, err := svc.CompleteUpload(context.Background(), uploadID.String(), ownerID)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed-after-publish.txt", result.FileName)
+	assert.Equal(t, "published-checksum", result.Md5Checksum)
+	assert.Equal(t, int64(17), result.Size)
 }
 
 func TestFileService_AbortUpload_HappyPath(t *testing.T) {
@@ -519,6 +753,8 @@ func TestFileService_DeleteFile_HappyPath(t *testing.T) {
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), sqlc.GetFileByOwnerAndNameParams{
 		OwnerID: ownerID, FileName: "doc.txt",
 	}).Return(sqlc.GetFileByOwnerAndNameRow{StorageMapping: storageID}, nil)
+	q.EXPECT().ListPersonalFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{storageID.String()}, nil)
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageID.String(), bucketBase+"-"+internalID).
 		Return(nil)
 	q.EXPECT().DeleteFileByNameAndId(gomock.Any(), sqlc.DeleteFileByNameAndIdParams{
@@ -563,6 +799,8 @@ func TestFileService_DeleteFile_StorageErrorKeepsRow(t *testing.T) {
 		Return(sql.NullString{Valid: true, String: bucket}, nil)
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), gomock.Any()).
 		Return(sqlc.GetFileByOwnerAndNameRow{StorageMapping: storageID}, nil)
+	q.EXPECT().ListPersonalFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{storageID.String()}, nil)
 	storageErr := errors.New("storage error")
 	stor.EXPECT().DeleteObjectFromBucket(gomock.Any(), storageID.String(), bucket).Return(storageErr)
 	// No DeleteFileByNameAndId expectation: the row must survive a failed object delete.
@@ -590,6 +828,8 @@ func TestFileService_DeleteFiles_PartialSuccess(t *testing.T) {
 	// First file resolves OK
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), sqlc.GetFileByOwnerAndNameParams{OwnerID: ownerID, FileName: "ok.txt"}).
 		Return(sqlc.GetFileByOwnerAndNameRow{StorageMapping: storageID}, nil)
+	q.EXPECT().ListPersonalFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{storageID.String()}, nil)
 	// Second file missing from DB
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), sqlc.GetFileByOwnerAndNameParams{OwnerID: ownerID, FileName: "missing.txt"}).
 		Return(sqlc.GetFileByOwnerAndNameRow{}, sql.ErrNoRows)
@@ -621,8 +861,12 @@ func TestFileService_DeleteFiles_KeepsRowsForFailedStorageDeletes(t *testing.T) 
 		Return(sql.NullString{Valid: true, String: bucket}, nil)
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), sqlc.GetFileByOwnerAndNameParams{OwnerID: ownerID, FileName: "ok.txt"}).
 		Return(sqlc.GetFileByOwnerAndNameRow{StorageMapping: okID}, nil)
+	q.EXPECT().ListPersonalFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{okID.String()}, nil)
 	q.EXPECT().GetFileByOwnerAndName(gomock.Any(), sqlc.GetFileByOwnerAndNameParams{OwnerID: ownerID, FileName: "failed.txt"}).
 		Return(sqlc.GetFileByOwnerAndNameRow{StorageMapping: failedID}, nil)
+	q.EXPECT().ListPersonalFileVersionStorageKeys(gomock.Any(), gomock.Any()).
+		Return([]string{failedID.String()}, nil)
 	stor.EXPECT().DeleteObjectsFromBucket(gomock.Any(), []string{okID.String(), failedID.String()}, bucket).
 		Return([]string{failedID.String()}, storageErr)
 

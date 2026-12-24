@@ -18,15 +18,19 @@ var ErrStorageQuotaExceeded = errors.New("storage quota exceeded")
 var ErrDailyUploadLimitExceeded = errors.New("daily upload limit exceeded")
 var ErrDailyShareLimitExceeded = errors.New("daily share limit exceeded")
 
-func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID uuid.UUID, userPlan userdata.UserPlan, pendingSize int64) (exceedInfo map[string]any, err error) {
+func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID uuid.UUID, userPlan userdata.UserPlan, fileName string, pendingSize int64) (exceedInfo map[string]any, err error) {
 	log := logger.FromContext(ctx)
 	quota, err := s.repository.Queries().CheckUploadQuotaIncoming(ctx, sqlc.CheckUploadQuotaIncomingParams{
-		OwnerID: userUUID,
-		Size:    pendingSize,
+		ID:       userUUID,
+		Size:     pendingSize,
+		FileName: fileName,
 	})
 	if err != nil {
 		log.Errorw("DB error checking upload quota", "user", userUUID, "plan", userPlan.PlanName, "error", err)
 		return nil, err
+	}
+	if quota.StorageExceeded {
+		return nil, service.PersonalUploadQuotaError(ctx, s.repository.Queries(), userUUID, quota, pendingSize, nil)
 	}
 
 	switch errType := s.checkForClassicPlanErrorType(quota); errType {
@@ -43,6 +47,10 @@ func (s *CoreHandlers) validateClassicUploadPlan(ctx context.Context, userUUID u
 		return map[string]any{
 			"msg":                     "You have reached the maximum storage quota for your plan",
 			"max_total_storage_bytes": userPlan.MaxTotalStorageBytes,
+			"current_bytes":           quota.CurrentBytes,
+			"history_bytes":           quota.HistoryBytes,
+			"total_bytes":             quota.TotalBytes,
+			"incoming_bytes":          pendingSize,
 		}, errType
 	case ErrDailyUploadLimitExceeded:
 		s.recordQuotaRejection(errType)
@@ -94,6 +102,10 @@ func (s *CoreHandlers) checkForClassicPlanErrorType(quota sqlc.CheckUploadQuotaI
 }
 
 func writeServiceQuotaResponse(w http.ResponseWriter, err error) bool {
+	if writeStorageQuotaResponse(w, err) {
+		return true
+	}
+
 	var msg string
 	switch {
 	case errors.Is(err, service.ErrFileQuotaExceeded):
@@ -114,5 +126,14 @@ func writeServiceQuotaResponse(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", map[string]any{"msg": msg})
+	return true
+}
+
+func writeStorageQuotaResponse(w http.ResponseWriter, err error) bool {
+	var storageQuotaErr *service.StorageQuotaError
+	if !errors.As(err, &storageQuotaErr) {
+		return false
+	}
+	pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "storage_quota_exceeded", storageQuotaErr.Details)
 	return true
 }

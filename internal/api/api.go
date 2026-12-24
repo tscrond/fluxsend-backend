@@ -32,6 +32,7 @@ type CoreHandlers struct {
 	repository     repo.Repository
 
 	files          service.FileService
+	versions       service.FileVersionService
 	shares         service.ShareService
 	users          service.UserService
 	workspaces     service.WorkspaceService
@@ -57,6 +58,7 @@ type CoreHandlersDependencies struct {
 	Metrics          *appmetrics.Metrics
 	Repository       repo.Repository
 	Files            service.FileService
+	Versions         service.FileVersionService
 	Shares           service.ShareService
 	Users            service.UserService
 	Workspaces       service.WorkspaceService
@@ -87,6 +89,7 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 		metrics:          metrics,
 		repository:       deps.Repository,
 		files:            deps.Files,
+		versions:         deps.Versions,
 		shares:           deps.Shares,
 		users:            deps.Users,
 		workspaces:       deps.Workspaces,
@@ -115,6 +118,11 @@ func (s *CoreHandlers) registerFileRoutes(r chi.Router, protected routeMiddlewar
 	r.Handle("/files/share", applyRouteMiddleware(s.shareWith, protected))
 	r.Handle("/files/tree", applyRouteMiddleware(s.getFilesTree, protected))
 	r.Handle("/files/move", applyRouteMiddleware(s.moveFile, protected))
+	r.Handle("/files/{file_id}/versions", applyRouteMiddleware(s.listPersonalFileVersions, protected))
+	r.Method(http.MethodGet, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getPersonalFileVersion, protected))
+	r.Method(http.MethodDelete, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deletePersonalFileVersion, protected))
+	r.Handle("/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadPersonalFileVersion, protected))
+	r.Handle("/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restorePersonalFileVersion, protected))
 
 	r.Handle("/files/received", applyRouteMiddleware(s.getDataSharedForUser, protected))
 	r.Handle("/files/received/unseen_count", applyRouteMiddleware(s.getUnseenReceivedCount, protected))
@@ -156,6 +164,11 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/{workspace_id}/files/move", applyRouteMiddleware(s.moveWorkspaceFile, protected))
 	r.Handle("/workspaces/{workspace_id}/files/folder/move", applyRouteMiddleware(s.moveWorkspaceFolder, protected))
 	r.Handle("/workspaces/{workspace_id}/files/download", applyRouteMiddleware(s.downloadWorkspaceFile, protected))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions", applyRouteMiddleware(s.listWorkspaceFileVersions, protected))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getWorkspaceFileVersion, protected))
+	r.Method(http.MethodDelete, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deleteWorkspaceFileVersion, protected))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, protected))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
 }
 

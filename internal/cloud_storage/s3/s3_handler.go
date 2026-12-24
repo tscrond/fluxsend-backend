@@ -391,7 +391,7 @@ func (b *S3BucketHandler) DeleteObjectsFromBucket(ctx context.Context, objects [
 	return nil, nil
 }
 
-func (b *S3BucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+func (b *S3BucketHandler) CopyObject(ctx context.Context, source, destination, bucket string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
@@ -412,16 +412,14 @@ func (b *S3BucketHandler) MoveObjectInBucket(ctx context.Context, source, destin
 	if err != nil {
 		return fmt.Errorf("copy %q -> %q failed: %w", sourceKey, destinationKey, err)
 	}
-
-	_, err = b.Client.DeleteObject(ctx, &s3.DeleteObjectInput{
-		Bucket: aws.String(b.BaseBucketName),
-		Key:    aws.String(sourceKey),
-	})
-	if err != nil {
-		return fmt.Errorf("delete source %q after copy failed: %w", sourceKey, err)
-	}
-
 	return nil
+}
+
+func (b *S3BucketHandler) MoveObjectInBucket(ctx context.Context, source, destination, bucket string) error {
+	if err := b.CopyObject(ctx, source, destination, bucket); err != nil {
+		return err
+	}
+	return b.DeleteObjectFromBucket(ctx, source, bucket)
 }
 
 func (b *S3BucketHandler) DeleteBucket(ctx context.Context, bucket string) error {

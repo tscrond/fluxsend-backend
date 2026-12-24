@@ -154,7 +154,14 @@ func (s *CoreHandlers) createWorkspaceInvite(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, 0, workspaceQuotaChecks{members: true}); err != nil {
+	if exceedInfo, err := s.validateWorkspaceResourceLimits(
+		r.Context(),
+		workspaceID,
+		0,
+		workspaceQuotaChecks{members: true},
+		uuid.Nil,
+		false,
+	); err != nil {
 		if errors.Is(err, ErrWorkspaceUsersLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {

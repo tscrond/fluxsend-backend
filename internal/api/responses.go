@@ -127,6 +127,10 @@ type MultipartUploadAbortResponseData struct {
 	UploadedSize int64  `json:"uploaded_size" example:"0"`
 }
 
+type FileVersionDeletedResponseData struct {
+	VersionID string `json:"version_id" example:"550e8400-e29b-41d4-a716-446655440000"`
+}
+
 type FilesDeleteResponseData struct {
 	FilesDeleted []string `json:"files_deleted"`
 	FilesFailed  []string `json:"files_failed"`

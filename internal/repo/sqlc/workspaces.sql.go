@@ -49,10 +49,17 @@ WITH plan AS (
 usage AS (
     SELECT
         COUNT(*) FILTER (WHERE file_type != 'inode/directory') AS file_count,
-        COALESCE(SUM(size), 0)::BIGINT                          AS total_bytes,
         COUNT(*) FILTER (WHERE file_type = 'inode/directory')  AS folder_count
     FROM workspace_files
     WHERE workspace_id = $1
+),
+storage_usage AS (
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
+    FROM file_versions fv
+    JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+    WHERE wf.workspace_id = $1
 ),
 members AS (
     SELECT COUNT(*) AS member_count
@@ -68,11 +75,15 @@ api_keys AS (
 )
 SELECT
     (u.file_count   + $2::BIGINT   > pl.max_files_workspace)              AS files_exceeded,
-    (u.total_bytes  + $3::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
+    (su.total_bytes + $3::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
     (u.folder_count + $4::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
     (m.member_count + $5::BIGINT > pl.max_users_workspace)              AS users_exceeded,
-    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
-FROM usage u, plan pl, members m, api_keys a
+    (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded,
+    su.total_bytes,
+    su.current_bytes,
+    (su.total_bytes - su.current_bytes)::BIGINT AS history_bytes,
+    pl.max_total_storage_bytes_workspace
+FROM usage u, storage_usage su, plan pl, members m, api_keys a
 `
 
 type CheckWorkspaceResourceQuotaParams struct {
@@ -84,11 +95,15 @@ type CheckWorkspaceResourceQuotaParams struct {
 }
 
 type CheckWorkspaceResourceQuotaRow struct {
-	FilesExceeded   bool `json:"files_exceeded"`
-	StorageExceeded bool `json:"storage_exceeded"`
-	FoldersExceeded bool `json:"folders_exceeded"`
-	UsersExceeded   bool `json:"users_exceeded"`
-	ApiKeysExceeded bool `json:"api_keys_exceeded"`
+	FilesExceeded                 bool  `json:"files_exceeded"`
+	StorageExceeded               bool  `json:"storage_exceeded"`
+	FoldersExceeded               bool  `json:"folders_exceeded"`
+	UsersExceeded                 bool  `json:"users_exceeded"`
+	ApiKeysExceeded               bool  `json:"api_keys_exceeded"`
+	TotalBytes                    int64 `json:"total_bytes"`
+	CurrentBytes                  int64 `json:"current_bytes"`
+	HistoryBytes                  int64 `json:"history_bytes"`
+	MaxTotalStorageBytesWorkspace int64 `json:"max_total_storage_bytes_workspace"`
 }
 
 func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWorkspaceResourceQuotaParams) (CheckWorkspaceResourceQuotaRow, error) {
@@ -106,6 +121,10 @@ func (q *Queries) CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWork
 		&i.FoldersExceeded,
 		&i.UsersExceeded,
 		&i.ApiKeysExceeded,
+		&i.TotalBytes,
+		&i.CurrentBytes,
+		&i.HistoryBytes,
+		&i.MaxTotalStorageBytesWorkspace,
 	)
 	return i, err
 }
@@ -564,10 +583,17 @@ WITH plan AS (
 usage AS (
     SELECT
         COUNT(*) FILTER (WHERE file_type != 'inode/directory') AS file_count,
-        COALESCE(SUM(size), 0)::BIGINT                          AS total_bytes,
         COUNT(*) FILTER (WHERE file_type = 'inode/directory')  AS folder_count
     FROM workspace_files
     WHERE workspace_id = $1
+),
+storage_usage AS (
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT                              AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
+    FROM file_versions fv
+    JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+    WHERE wf.workspace_id = $1
 ),
 members AS (
     SELECT COUNT(*) AS member_count
@@ -583,7 +609,9 @@ api_keys AS (
 )
 SELECT
     u.file_count,
-    u.total_bytes,
+    su.total_bytes,
+    su.current_bytes,
+    (su.total_bytes - su.current_bytes)::BIGINT AS history_bytes,
     u.folder_count,
     m.member_count,
 	a.api_key_count,
@@ -592,12 +620,14 @@ SELECT
     pl.max_users_workspace,
 	pl.max_workspace_folders,
 	pl.max_workspace_api_keys
-FROM usage u, plan pl, members m, api_keys a
+FROM usage u, storage_usage su, plan pl, members m, api_keys a
 `
 
 type GetWorkspaceQuotaDetailsRow struct {
 	FileCount                     int64 `json:"file_count"`
 	TotalBytes                    int64 `json:"total_bytes"`
+	CurrentBytes                  int64 `json:"current_bytes"`
+	HistoryBytes                  int64 `json:"history_bytes"`
 	FolderCount                   int64 `json:"folder_count"`
 	MemberCount                   int64 `json:"member_count"`
 	ApiKeyCount                   int64 `json:"api_key_count"`
@@ -614,6 +644,8 @@ func (q *Queries) GetWorkspaceQuotaDetails(ctx context.Context, id uuid.UUID) (G
 	err := row.Scan(
 		&i.FileCount,
 		&i.TotalBytes,
+		&i.CurrentBytes,
+		&i.HistoryBytes,
 		&i.FolderCount,
 		&i.MemberCount,
 		&i.ApiKeyCount,

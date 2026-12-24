@@ -17,6 +17,15 @@ SELECT id, file_name, md5_checksum, storage_mapping
 FROM files
 WHERE owner_id = $1 AND file_name = $2;
 
+-- name: GetFileByOwnerAndID :one
+SELECT * FROM files
+WHERE owner_id = $1 AND id = $2;
+
+-- name: LockFileByOwnerAndName :one
+SELECT * FROM files
+WHERE owner_id = $1 AND file_name = $2
+FOR UPDATE;
+
 -- name: GetFileById :one
 SELECT * FROM files WHERE id = $1;
 
@@ -43,3 +52,17 @@ WHERE owner_id = $2 AND file_name = $3;
 UPDATE files
 SET file_name = $1
 WHERE id = $2;
+
+-- name: UpdateFileCurrentContent :exec
+UPDATE files
+SET
+  file_type = $2,
+  size = $3,
+  md5_checksum = $4,
+  storage_mapping = $5
+WHERE id = $1;
+
+-- name: LockFileByIDAndOwner :one
+SELECT * FROM files
+WHERE id = $1 AND owner_id = $2
+FOR UPDATE;

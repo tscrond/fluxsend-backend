@@ -199,6 +199,8 @@ func (s *CoreHandlers) getWorkspaceQuota(w http.ResponseWriter, r *http.Request)
 	pkg.WriteJSONResponse(w, http.StatusOK, "ok", map[string]any{
 		"file_count":                        row.FileCount,
 		"total_bytes":                       row.TotalBytes,
+		"current_bytes":                     row.CurrentBytes,
+		"history_bytes":                     row.HistoryBytes,
 		"folder_count":                      row.FolderCount,
 		"member_count":                      row.MemberCount,
 		"api_key_count":                     row.ApiKeyCount,

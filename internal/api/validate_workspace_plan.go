@@ -2,12 +2,16 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
+	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
+	"github.com/tscrond/fluxsend-backend/internal/service"
 )
 
 var ErrWorkspaceFilesLimitExceeded = errors.New("workspace files limit exceeded")
@@ -45,7 +49,14 @@ func (s *CoreHandlers) validateWorkspacesPerUserLimit(ctx context.Context, owner
 // validateWorkspaceResourceLimits checks the requested per-workspace resource
 // caps for a specific operation. pendingBytes is the size of the incoming
 // upload (0 for non-upload operations).
-func (s *CoreHandlers) validateWorkspaceResourceLimits(ctx context.Context, workspaceID uuid.UUID, pendingBytes int64, checks workspaceQuotaChecks) (exceedInfo map[string]any, err error) {
+func (s *CoreHandlers) validateWorkspaceResourceLimits(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+	pendingBytes int64,
+	checks workspaceQuotaChecks,
+	candidateCallerID uuid.UUID,
+	canDeleteCandidateAny bool,
+) (exceedInfo map[string]any, err error) {
 	log := logger.FromContext(ctx)
 	quota, err := s.repository.Queries().GetWorkspaceQuotaDetails(ctx, workspaceID)
 	if err != nil {
@@ -63,9 +74,23 @@ func (s *CoreHandlers) validateWorkspaceResourceLimits(ctx context.Context, work
 	case checks.storage && quota.TotalBytes+pendingBytes > quota.MaxTotalStorageBytesWorkspace:
 		s.recordQuotaRejection(ErrWorkspaceStorageLimitExceeded)
 		log.Warnw("plan limit exceeded: workspace storage", "workspace_id", workspaceID)
-		return map[string]any{
-			"msg": "This workspace has reached the maximum storage quota for your plan",
-		}, ErrWorkspaceStorageLimitExceeded
+		quotaRow := sqlc.CheckWorkspaceResourceQuotaRow{
+			StorageExceeded:               true,
+			CurrentBytes:                  quota.CurrentBytes,
+			HistoryBytes:                  quota.HistoryBytes,
+			TotalBytes:                    quota.TotalBytes,
+			MaxTotalStorageBytesWorkspace: quota.MaxTotalStorageBytesWorkspace,
+		}
+		return nil, service.WorkspaceUploadQuotaError(
+			ctx,
+			s.repository.Queries(),
+			workspaceID,
+			quotaRow,
+			pendingBytes,
+			nil,
+			candidateCallerID,
+			canDeleteCandidateAny,
+		)
 	case checks.folders && quota.FolderCount >= quota.MaxWorkspaceFolders:
 		s.recordQuotaRejection(ErrWorkspaceFoldersLimitExceeded)
 		log.Warnw("plan limit exceeded: workspace folders", "workspace_id", workspaceID)
@@ -80,6 +105,28 @@ func (s *CoreHandlers) validateWorkspaceResourceLimits(ctx context.Context, work
 		}, ErrWorkspaceUsersLimitExceeded
 	}
 	return nil, nil
+}
+
+func (s *CoreHandlers) validateWorkspaceUploadLimits(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+	fullPath, fileName string,
+	pendingBytes int64,
+	callerID uuid.UUID,
+	canDeleteCandidateAny bool,
+) (map[string]any, error) {
+	_, err := s.repository.Queries().GetWorkspaceFileByName(ctx, sqlc.GetWorkspaceFileByNameParams{
+		WorkspaceID: workspaceID,
+		Path:        wsNormalizePathParam(fullPath),
+		FileName:    fileName,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return s.validateWorkspaceResourceLimits(ctx, workspaceID, pendingBytes, workspaceQuotaChecks{
+		files:   errors.Is(err, sql.ErrNoRows),
+		storage: true,
+	}, callerID, canDeleteCandidateAny)
 }
 
 // resolveWorkspaceRole fetches the caller's role in the workspace identified by
@@ -101,14 +148,23 @@ func (s *CoreHandlers) resolveWorkspaceRole(r *http.Request, callerID uuid.UUID)
 
 // wsNormalizePathParam normalises a URL query param to a canonical workspace path.
 func wsNormalizePathParam(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.TrimRight(p, "/")
 	if p == "" {
 		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		return "/" + p
 	}
 	return p
 }
 
 func wsCanWrite(role string) bool {
 	return role == "owner" || role == "admin" || role == "editor"
+}
+
+func wsCanAdmin(role string) bool {
+	return role == "owner" || role == "admin"
 }
 
 func wsCanWriteAPIKeys(role string) bool {
