@@ -94,6 +94,7 @@ type FileUpload struct {
 	UpdatedAt       time.Time      `json:"updated_at"`
 	WorkspaceID     uuid.NullUUID  `json:"workspace_id"`
 	Path            string         `json:"path"`
+	ResultVersionID uuid.NullUUID  `json:"result_version_id"`
 }
 
 type FileUploadPart struct {
@@ -103,6 +104,22 @@ type FileUploadPart struct {
 	StorageMetadata json.RawMessage `json:"storage_metadata"`
 	Size            int64           `json:"size"`
 	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type FileVersion struct {
+	ID              uuid.UUID      `json:"id"`
+	PersonalFileID  sql.NullInt32  `json:"personal_file_id"`
+	WorkspaceFileID uuid.NullUUID  `json:"workspace_file_id"`
+	VersionNumber   int32          `json:"version_number"`
+	StorageKey      string         `json:"storage_key"`
+	Size            int64          `json:"size"`
+	MimeType        sql.NullString `json:"mime_type"`
+	Checksum        sql.NullString `json:"checksum"`
+	CreatedBy       uuid.NullUUID  `json:"created_by"`
+	CreatedAt       time.Time      `json:"created_at"`
+	SourceVersionID uuid.NullUUID  `json:"source_version_id"`
+	Comment         sql.NullString `json:"comment"`
+	IsCurrent       bool           `json:"is_current"`
 }
 
 type Identity struct {

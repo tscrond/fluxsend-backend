@@ -47,6 +47,33 @@ func (q *Queries) GetFileById(ctx context.Context, id int32) (File, error) {
 	return i, err
 }
 
+const getFileByOwnerAndID = `-- name: GetFileByOwnerAndID :one
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+WHERE owner_id = $1 AND id = $2
+`
+
+type GetFileByOwnerAndIDParams struct {
+	OwnerID uuid.UUID `json:"owner_id"`
+	ID      int32     `json:"id"`
+}
+
+func (q *Queries) GetFileByOwnerAndID(ctx context.Context, arg GetFileByOwnerAndIDParams) (File, error) {
+	row := q.db.QueryRowContext(ctx, getFileByOwnerAndID, arg.OwnerID, arg.ID)
+	var i File
+	err := row.Scan(
+		&i.ID,
+		&i.FileName,
+		&i.FileType,
+		&i.Size,
+		&i.Md5Checksum,
+		&i.PrivateDownloadToken,
+		&i.OwnerID,
+		&i.StorageMapping,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getFileByOwnerAndName = `-- name: GetFileByOwnerAndName :one
 SELECT id, file_name, md5_checksum, storage_mapping
 FROM files
@@ -191,6 +218,91 @@ func (q *Queries) InsertFile(ctx context.Context, arg InsertFileParams) (File, e
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lockFileByIDAndOwner = `-- name: LockFileByIDAndOwner :one
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+WHERE id = $1 AND owner_id = $2
+FOR UPDATE
+`
+
+type LockFileByIDAndOwnerParams struct {
+	ID      int32     `json:"id"`
+	OwnerID uuid.UUID `json:"owner_id"`
+}
+
+func (q *Queries) LockFileByIDAndOwner(ctx context.Context, arg LockFileByIDAndOwnerParams) (File, error) {
+	row := q.db.QueryRowContext(ctx, lockFileByIDAndOwner, arg.ID, arg.OwnerID)
+	var i File
+	err := row.Scan(
+		&i.ID,
+		&i.FileName,
+		&i.FileType,
+		&i.Size,
+		&i.Md5Checksum,
+		&i.PrivateDownloadToken,
+		&i.OwnerID,
+		&i.StorageMapping,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockFileByOwnerAndName = `-- name: LockFileByOwnerAndName :one
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+WHERE owner_id = $1 AND file_name = $2
+FOR UPDATE
+`
+
+type LockFileByOwnerAndNameParams struct {
+	OwnerID  uuid.UUID `json:"owner_id"`
+	FileName string    `json:"file_name"`
+}
+
+func (q *Queries) LockFileByOwnerAndName(ctx context.Context, arg LockFileByOwnerAndNameParams) (File, error) {
+	row := q.db.QueryRowContext(ctx, lockFileByOwnerAndName, arg.OwnerID, arg.FileName)
+	var i File
+	err := row.Scan(
+		&i.ID,
+		&i.FileName,
+		&i.FileType,
+		&i.Size,
+		&i.Md5Checksum,
+		&i.PrivateDownloadToken,
+		&i.OwnerID,
+		&i.StorageMapping,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateFileCurrentContent = `-- name: UpdateFileCurrentContent :exec
+UPDATE files
+SET
+  file_type = $2,
+  size = $3,
+  md5_checksum = $4,
+  storage_mapping = $5
+WHERE id = $1
+`
+
+type UpdateFileCurrentContentParams struct {
+	ID             int32          `json:"id"`
+	FileType       sql.NullString `json:"file_type"`
+	Size           sql.NullInt64  `json:"size"`
+	Md5Checksum    string         `json:"md5_checksum"`
+	StorageMapping uuid.UUID      `json:"storage_mapping"`
+}
+
+func (q *Queries) UpdateFileCurrentContent(ctx context.Context, arg UpdateFileCurrentContentParams) error {
+	_, err := q.db.ExecContext(ctx, updateFileCurrentContent,
+		arg.ID,
+		arg.FileType,
+		arg.Size,
+		arg.Md5Checksum,
+		arg.StorageMapping,
+	)
+	return err
 }
 
 const updateFileNameByID = `-- name: UpdateFileNameByID :exec
