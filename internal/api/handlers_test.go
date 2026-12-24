@@ -320,8 +320,8 @@ func TestUploadHandler_PlanLimitExceeded(t *testing.T) {
 
 	// CheckUploadQuota returns files_exceeded=true
 	mock.ExpectQuery("CheckUploadQuota|files_exceeded|max_files").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(true, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
+			AddRow(true, false, false, int64(0), int64(0), int64(0)))
 
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
 
@@ -353,8 +353,8 @@ func TestUploadHandler_FileAlreadyExists(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery("").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0)))
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
 	deps.files.EXPECT().Upload(gomock.Any(), gomock.Any()).Return(storagetypes.ErrFileAlreadyExists)
 
@@ -386,8 +386,8 @@ func TestUploadHandler_HappyPath(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery("").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded"}).
-			AddRow(false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0)))
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
 	deps.files.EXPECT().Upload(gomock.Any(), gomock.Any()).Return(nil)
 

@@ -133,10 +133,15 @@ WITH plan AS (
 usage AS (
     SELECT
         COUNT(*) FILTER (WHERE file_type != 'inode/directory') AS file_count,
-        COALESCE(SUM(size), 0)::BIGINT                          AS total_bytes,
         COUNT(*) FILTER (WHERE file_type = 'inode/directory')  AS folder_count
     FROM workspace_files
     WHERE workspace_id = $1
+),
+storage_usage AS (
+    SELECT COALESCE(SUM(fv.size), 0)::BIGINT AS total_bytes
+    FROM file_versions fv
+    JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+    WHERE wf.workspace_id = $1
 ),
 members AS (
     SELECT COUNT(*) AS member_count
@@ -152,11 +157,11 @@ api_keys AS (
 )
 SELECT
     (u.file_count   + sqlc.arg(incoming_files)::BIGINT   > pl.max_files_workspace)              AS files_exceeded,
-    (u.total_bytes  + sqlc.arg(incoming_bytes)::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
+    (su.total_bytes + sqlc.arg(incoming_bytes)::BIGINT   > pl.max_total_storage_bytes_workspace) AS storage_exceeded,
     (u.folder_count + sqlc.arg(incoming_folders)::BIGINT > pl.max_workspace_folders)            AS folders_exceeded,
     (m.member_count + sqlc.arg(incoming_members)::BIGINT > pl.max_users_workspace)              AS users_exceeded,
     (a.api_key_count >= pl.max_workspace_api_keys)                        AS api_keys_exceeded
-FROM usage u, plan pl, members m, api_keys a;
+FROM usage u, storage_usage su, plan pl, members m, api_keys a;
 
 -- name: GetWorkspaceQuotaDetails :one
 WITH plan AS (
@@ -174,10 +179,17 @@ WITH plan AS (
 usage AS (
     SELECT
         COUNT(*) FILTER (WHERE file_type != 'inode/directory') AS file_count,
-        COALESCE(SUM(size), 0)::BIGINT                          AS total_bytes,
         COUNT(*) FILTER (WHERE file_type = 'inode/directory')  AS folder_count
     FROM workspace_files
     WHERE workspace_id = $1
+),
+storage_usage AS (
+    SELECT
+        COALESCE(SUM(fv.size), 0)::BIGINT                              AS total_bytes,
+        COALESCE(SUM(fv.size) FILTER (WHERE fv.is_current), 0)::BIGINT AS current_bytes
+    FROM file_versions fv
+    JOIN workspace_files wf ON wf.id = fv.workspace_file_id
+    WHERE wf.workspace_id = $1
 ),
 members AS (
     SELECT COUNT(*) AS member_count
@@ -193,7 +205,9 @@ api_keys AS (
 )
 SELECT
     u.file_count,
-    u.total_bytes,
+    su.total_bytes,
+    su.current_bytes,
+    (su.total_bytes - su.current_bytes)::BIGINT AS history_bytes,
     u.folder_count,
     m.member_count,
 	a.api_key_count,
@@ -202,7 +216,7 @@ SELECT
     pl.max_users_workspace,
 	pl.max_workspace_folders,
 	pl.max_workspace_api_keys
-FROM usage u, plan pl, members m, api_keys a;
+FROM usage u, storage_usage su, plan pl, members m, api_keys a;
 
 -- name: CheckWorkspaceAPIKeyQuota :one
 SELECT (
