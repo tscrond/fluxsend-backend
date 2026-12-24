@@ -61,7 +61,7 @@ func (s *CoreHandlers) initWorkspaceUploadHandler(w http.ResponseWriter, r *http
 	}
 
 	folder := wsNormalizePathParam(req.Folder)
-	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, req.Size, workspaceQuotaChecks{files: true, storage: true}); err != nil {
+	if exceedInfo, err := s.validateWorkspaceUploadLimits(r.Context(), workspaceID, folder, req.Filename, req.Size); err != nil {
 		if writeStorageQuotaResponse(w, err) {
 			return
 		}
@@ -335,7 +335,7 @@ func (s *CoreHandlers) uploadWorkspaceFile(w http.ResponseWriter, r *http.Reques
 
 	folder := wsNormalizePathParam(r.FormValue("folder"))
 
-	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, header.Size, workspaceQuotaChecks{files: true, storage: true}); err != nil {
+	if exceedInfo, err := s.validateWorkspaceUploadLimits(r.Context(), workspaceID, folder, header.Filename, header.Size); err != nil {
 		if writeStorageQuotaResponse(w, err) {
 			return
 		}

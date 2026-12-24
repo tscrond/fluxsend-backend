@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 
@@ -87,6 +88,21 @@ func (s *CoreHandlers) validateWorkspaceResourceLimits(ctx context.Context, work
 		}, ErrWorkspaceUsersLimitExceeded
 	}
 	return nil, nil
+}
+
+func (s *CoreHandlers) validateWorkspaceUploadLimits(ctx context.Context, workspaceID uuid.UUID, fullPath, fileName string, pendingBytes int64) (map[string]any, error) {
+	_, err := s.repository.Queries().GetWorkspaceFileByName(ctx, sqlc.GetWorkspaceFileByNameParams{
+		WorkspaceID: workspaceID,
+		Path:        wsNormalizePathParam(fullPath),
+		FileName:    fileName,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return s.validateWorkspaceResourceLimits(ctx, workspaceID, pendingBytes, workspaceQuotaChecks{
+		files:   errors.Is(err, sql.ErrNoRows),
+		storage: true,
+	})
 }
 
 // resolveWorkspaceRole fetches the caller's role in the workspace identified by
