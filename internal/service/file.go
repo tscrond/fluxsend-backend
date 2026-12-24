@@ -294,6 +294,12 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		checksum = upload.StorageMapping.String()
 	}
 
+	privateDownloadToken, err := pkg.RandToken(32)
+	if err != nil {
+		s.cleanupCompletedMultipartObject(ctx, upload, bucket, "token generation failure")
+		return nil, err
+	}
+
 	tx, err := s.repository.BeginTx(ctx, nil)
 	if err != nil {
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "begin tx failure")
@@ -335,7 +341,7 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		uploadedSize,
 		checksum,
 		upload.StorageMapping,
-		"",
+		privateDownloadToken,
 	)
 	if err != nil {
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "file insert failure")
