@@ -243,20 +243,7 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 	}
 
 	if upload.Status == "completed" {
-		file, getErr := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
-			OwnerID:  upload.OwnerID,
-			FileName: upload.FileName,
-		})
-		if getErr != nil {
-			return nil, getErr
-		}
-
-		return &filedata.CompleteUploadResult{
-			UploadId:    upload.ID.String(),
-			FileName:    file.FileName,
-			Md5Checksum: file.Md5Checksum,
-			Size:        upload.UploadedSize,
-		}, nil
+		return s.completedPersonalUploadResult(ctx, upload)
 	}
 
 	if upload.Status != "uploading" {
@@ -265,17 +252,6 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 
 	if !upload.StorageUploadID.Valid || strings.TrimSpace(upload.StorageUploadID.String) == "" {
 		return nil, fmt.Errorf("%w: missing storage upload id", storagetypes.ErrUploadFailed)
-	}
-
-	_, err = s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
-		OwnerID:  upload.OwnerID,
-		FileName: upload.FileName,
-	})
-	if err == nil {
-		return nil, storagetypes.ErrFileAlreadyExists
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
 	}
 
 	partRows, err := s.queries.ListFileUploadPartsByUploadID(ctx, upload.ID)
@@ -319,6 +295,7 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 
 	privateDownloadToken, err := pkg.RandToken(32)
 	if err != nil {
+		s.cleanupCompletedMultipartObject(ctx, upload, bucket, "token generation failure")
 		return nil, err
 	}
 
@@ -354,26 +331,26 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		return nil, err
 	}
 
-	file, err := txq.InsertFile(ctx, sqlc.InsertFileParams{
-		OwnerID:              upload.OwnerID,
-		FileName:             upload.FileName,
-		FileType:             upload.FileType,
-		Size:                 sql.NullInt64{Valid: true, Int64: uploadedSize},
-		Md5Checksum:          checksum,
-		PrivateDownloadToken: sql.NullString{Valid: true, String: privateDownloadToken},
-		StorageMapping:       upload.StorageMapping,
-	})
+	file, err := publishPersonalFileVersion(
+		ctx,
+		txq,
+		upload.OwnerID,
+		upload.FileName,
+		upload.FileType,
+		uploadedSize,
+		checksum,
+		upload.StorageMapping,
+		privateDownloadToken,
+	)
 	if err != nil {
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "file insert failure")
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, storagetypes.ErrFileAlreadyExists
-		}
 		return nil, err
 	}
 
-	if _, err := txq.CompleteFileUpload(ctx, sqlc.CompleteFileUploadParams{
-		ID:           upload.ID,
-		UploadedSize: uploadedSize,
+	if _, err := txq.CompleteFileUploadWithVersion(ctx, sqlc.CompleteFileUploadWithVersionParams{
+		ID:              upload.ID,
+		UploadedSize:    uploadedSize,
+		ResultVersionID: uuid.NullUUID{UUID: upload.StorageMapping, Valid: true},
 	}); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			_ = tx.Rollback()
@@ -383,17 +360,9 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 			if refreshErr == nil {
 				switch refreshed.Status {
 				case "completed":
-					fileRow, fileErr := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
-						OwnerID:  refreshed.OwnerID,
-						FileName: refreshed.FileName,
-					})
-					if fileErr == nil {
-						return &filedata.CompleteUploadResult{
-							UploadId:    refreshed.ID.String(),
-							FileName:    fileRow.FileName,
-							Md5Checksum: fileRow.Md5Checksum,
-							Size:        refreshed.UploadedSize,
-						}, nil
+					result, resultErr := s.completedPersonalUploadResult(ctx, refreshed)
+					if resultErr == nil {
+						return result, nil
 					}
 				case "aborted":
 					s.cleanupCompletedMultipartObject(ctx, upload, bucket, "upload completion closed")
@@ -431,6 +400,36 @@ func uploadAbortResult(upload sqlc.FileUpload) *filedata.AbortUploadResult {
 		Status:       upload.Status,
 		UploadedSize: upload.UploadedSize,
 	}
+}
+
+func (s *fileService) completedPersonalUploadResult(ctx context.Context, upload sqlc.FileUpload) (*filedata.CompleteUploadResult, error) {
+	if upload.ResultVersionID.Valid {
+		version, err := s.queries.GetPersonalFileVersionByID(ctx, upload.ResultVersionID.UUID)
+		if err != nil {
+			return nil, err
+		}
+		return &filedata.CompleteUploadResult{
+			UploadId:    upload.ID.String(),
+			FileName:    upload.FileName,
+			Md5Checksum: version.Checksum.String,
+			Size:        version.Size,
+		}, nil
+	}
+
+	// Backward compatibility for uploads completed before version persistence.
+	file, err := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
+		OwnerID:  upload.OwnerID,
+		FileName: upload.FileName,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &filedata.CompleteUploadResult{
+		UploadId:    upload.ID.String(),
+		FileName:    file.FileName,
+		Md5Checksum: file.Md5Checksum,
+		Size:        upload.UploadedSize,
+	}, nil
 }
 
 func (s *fileService) handleCompletedUploadFailure(ctx context.Context, upload sqlc.FileUpload, bucket, reason string) {
@@ -507,18 +506,6 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 		return fmt.Errorf("file upload requires repository transaction support")
 	}
 
-	_, err := s.queries.GetFileByOwnerAndName(ctx, sqlc.GetFileByOwnerAndNameParams{
-		OwnerID:  fd.OwnerUserID,
-		FileName: fileName,
-	})
-	if err == nil {
-		return storagetypes.ErrFileAlreadyExists
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		logger.FromContext(ctx).Errorw("error checking existing file", "error", err)
-		return storagetypes.ErrUploadFailed
-	}
-
 	bucket, err := resolveUserBucketName(ctx, s.queries, s.storage.GetBucketBaseName(), fd.OwnerUserID)
 	if err != nil {
 		return err
@@ -586,21 +573,20 @@ func (s *fileService) Upload(ctx context.Context, fd *filedata.FileData) error {
 		return err
 	}
 
-	file, err := txq.InsertFile(ctx, sqlc.InsertFileParams{
-		OwnerID:              fd.OwnerUserID,
-		FileName:             fileName,
-		FileType:             sql.NullString{Valid: true, String: result.ContentType},
-		Size:                 sql.NullInt64{Valid: true, Int64: result.Size},
-		Md5Checksum:          result.MD5,
-		PrivateDownloadToken: sql.NullString{Valid: true, String: privateDownloadToken},
-		StorageMapping:       storageMapping,
-	})
+	file, err := publishPersonalFileVersion(
+		ctx,
+		txq,
+		fd.OwnerUserID,
+		fileName,
+		sql.NullString{Valid: true, String: result.ContentType},
+		result.Size,
+		result.MD5,
+		storageMapping,
+		privateDownloadToken,
+	)
 	if err != nil {
 		logger.FromContext(ctx).Errorw("error inserting file to DB, removing object from storage", "error", err)
 		cleanupObject("file insert failure")
-		if errors.Is(err, sql.ErrNoRows) {
-			return storagetypes.ErrFileAlreadyExists
-		}
 		return storagetypes.ErrUploadFailed
 	}
 	if err := tx.Commit(); err != nil {
@@ -622,6 +608,93 @@ func uploadQuotaError(quota sqlc.CheckUploadQuotaIncomingRow) error {
 		return ErrDailyUploadQuotaExceeded
 	}
 	return nil
+}
+
+// publishPersonalFileVersion appends an immutable version while the caller
+// holds the user lock. For a new logical file it creates the current metadata
+// and v1 in the same transaction.
+func publishPersonalFileVersion(
+	ctx context.Context,
+	queries *sqlc.Queries,
+	ownerID uuid.UUID,
+	fileName string,
+	fileType sql.NullString,
+	size int64,
+	checksum string,
+	versionID uuid.UUID,
+	privateDownloadToken string,
+) (sqlc.File, error) {
+	checksumValue := sql.NullString{String: checksum, Valid: strings.TrimSpace(checksum) != ""}
+	createdBy := uuid.NullUUID{UUID: ownerID, Valid: true}
+	version := sqlc.InsertFileVersionParams{
+		ID:              versionID,
+		VersionNumber:   1,
+		StorageKey:      versionID.String(),
+		Size:            size,
+		MimeType:        fileType,
+		Checksum:        checksumValue,
+		CreatedBy:       createdBy,
+		SourceVersionID: uuid.NullUUID{},
+		Comment:         sql.NullString{},
+		IsCurrent:       true,
+	}
+
+	file, err := queries.LockFileByOwnerAndName(ctx, sqlc.LockFileByOwnerAndNameParams{
+		OwnerID:  ownerID,
+		FileName: fileName,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		file, err = queries.InsertFile(ctx, sqlc.InsertFileParams{
+			OwnerID:              ownerID,
+			FileName:             fileName,
+			FileType:             fileType,
+			Size:                 sql.NullInt64{Valid: true, Int64: size},
+			Md5Checksum:          checksum,
+			PrivateDownloadToken: sql.NullString{Valid: true, String: privateDownloadToken},
+			StorageMapping:       versionID,
+		})
+		if err != nil {
+			return sqlc.File{}, err
+		}
+		version.PersonalFileID = sql.NullInt32{Int32: file.ID, Valid: true}
+		if _, err := queries.InsertFileVersion(ctx, version); err != nil {
+			return sqlc.File{}, err
+		}
+		return file, nil
+	}
+	if err != nil {
+		return sqlc.File{}, err
+	}
+
+	current, err := queries.GetCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: file.ID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return sqlc.File{}, err
+	}
+	version.PersonalFileID = sql.NullInt32{Int32: file.ID, Valid: true}
+	if err == nil {
+		version.VersionNumber = current.VersionNumber + 1
+	}
+	if err := queries.ClearCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: file.ID, Valid: true}); err != nil {
+		return sqlc.File{}, err
+	}
+	if _, err := queries.InsertFileVersion(ctx, version); err != nil {
+		return sqlc.File{}, err
+	}
+	if err := queries.UpdateFileCurrentContent(ctx, sqlc.UpdateFileCurrentContentParams{
+		ID:             file.ID,
+		FileType:       fileType,
+		Size:           sql.NullInt64{Valid: true, Int64: size},
+		Md5Checksum:    checksum,
+		StorageMapping: versionID,
+	}); err != nil {
+		return sqlc.File{}, err
+	}
+
+	file.FileType = fileType
+	file.Size = sql.NullInt64{Valid: true, Int64: size}
+	file.Md5Checksum = checksum
+	file.StorageMapping = versionID
+	return file, nil
 }
 
 func buildCompletedParts(rows []sqlc.FileUploadPart, expectedSize int64) ([]storagetypes.CompletedPart, int64, error) {
@@ -738,7 +811,11 @@ func (s *fileService) DeleteFile(ctx context.Context, userID uuid.UUID, fileName
 		return err
 	}
 
-	if err := s.storage.DeleteObjectFromBucket(ctx, fileRow.StorageMapping.String(), bucket); err != nil {
+	keys, err := s.personalVersionStorageKeys(ctx, fileRow.ID, fileRow.StorageMapping)
+	if err != nil {
+		return err
+	}
+	if err := s.deletePersonalVersionObjects(ctx, bucket, keys); err != nil {
 		return fmt.Errorf("deleting object from storage: %w", err)
 	}
 
@@ -756,7 +833,7 @@ func (s *fileService) DeleteFiles(ctx context.Context, userID uuid.UUID, fileNam
 
 	type resolvedEntry struct {
 		logicalName string
-		objectKey   string
+		objectKeys  []string
 	}
 
 	resolved := make([]resolvedEntry, 0, len(fileNames))
@@ -775,8 +852,15 @@ func (s *fileService) DeleteFiles(ctx context.Context, userID uuid.UUID, fileNam
 			failed = append(failed, name)
 			continue
 		}
-		resolved = append(resolved, resolvedEntry{logicalName: name, objectKey: fileRow.StorageMapping.String()})
-		storageKeys = append(storageKeys, fileRow.StorageMapping.String())
+		keys, keyErr := s.personalVersionStorageKeys(ctx, fileRow.ID, fileRow.StorageMapping)
+		if keyErr != nil {
+			failed = append(failed, name)
+			continue
+		}
+		resolved = append(resolved, resolvedEntry{logicalName: name, objectKeys: keys})
+		for _, key := range keys {
+			storageKeys = append(storageKeys, key)
+		}
 	}
 
 	failedKeys, deleteErr := s.storage.DeleteObjectsFromBucket(ctx, storageKeys, bucket)
@@ -792,7 +876,14 @@ func (s *fileService) DeleteFiles(ctx context.Context, userID uuid.UUID, fileNam
 	}
 
 	for _, entry := range resolved {
-		if _, ok := failedStorage[entry.objectKey]; ok {
+		hasFailedStorage := false
+		for _, key := range entry.objectKeys {
+			if _, ok := failedStorage[key]; ok {
+				hasFailedStorage = true
+				break
+			}
+		}
+		if hasFailedStorage {
 			failed = append(failed, entry.logicalName)
 			continue
 		}
@@ -834,7 +925,11 @@ func (s *fileService) DeleteFolder(ctx context.Context, userID uuid.UUID, folder
 
 	count := 0
 	for _, f := range toDelete {
-		if err := s.storage.DeleteObjectFromBucket(ctx, f.StorageMapping.String(), bucket); err != nil {
+		keys, keyErr := s.personalVersionStorageKeys(ctx, f.ID, f.StorageMapping)
+		if keyErr != nil {
+			return count, keyErr
+		}
+		if err := s.deletePersonalVersionObjects(ctx, bucket, keys); err != nil {
 			return count, fmt.Errorf("deleting object %q from storage: %w", f.FileName, err)
 		}
 		if err := s.queries.DeleteFileByNameAndId(ctx, sqlc.DeleteFileByNameAndIdParams{
@@ -846,6 +941,27 @@ func (s *fileService) DeleteFolder(ctx context.Context, userID uuid.UUID, folder
 		count++
 	}
 	return count, nil
+}
+
+func (s *fileService) personalVersionStorageKeys(ctx context.Context, fileID int32, currentMapping uuid.UUID) ([]string, error) {
+	keys, err := s.queries.ListPersonalFileVersionStorageKeys(ctx, sql.NullInt32{Int32: fileID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		// Compatibility for a file created before the version table was backfilled.
+		keys = []string{currentMapping.String()}
+	}
+	return keys, nil
+}
+
+func (s *fileService) deletePersonalVersionObjects(ctx context.Context, bucket string, keys []string) error {
+	for _, key := range keys {
+		if err := s.storage.DeleteObjectFromBucket(ctx, key, bucket); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *fileService) MoveFile(ctx context.Context, userID uuid.UUID, source, destination string) error {
