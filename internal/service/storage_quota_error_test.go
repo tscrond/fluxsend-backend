@@ -55,9 +55,14 @@ func TestWorkspaceUploadQuotaErrorWithoutCandidate(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := mocks.NewMockQuerier(ctrl)
 	workspaceID := uuid.New()
+	callerID := uuid.New()
 
 	q.EXPECT().GetOldestRemovableWorkspaceFileVersion(gomock.Any(), gomock.Any()).
-		Return(sqlc.GetOldestRemovableWorkspaceFileVersionRow{}, sql.ErrNoRows)
+		DoAndReturn(func(_ context.Context, arg sqlc.GetOldestRemovableWorkspaceFileVersionParams) (sqlc.GetOldestRemovableWorkspaceFileVersionRow, error) {
+			assert.Equal(t, callerID, arg.CallerID)
+			assert.False(t, arg.CanDeleteAny)
+			return sqlc.GetOldestRemovableWorkspaceFileVersionRow{}, sql.ErrNoRows
+		})
 
 	err := workspaceUploadQuotaError(context.Background(), q, workspaceID, sqlc.CheckWorkspaceResourceQuotaRow{
 		StorageExceeded:               true,
@@ -65,7 +70,7 @@ func TestWorkspaceUploadQuotaErrorWithoutCandidate(t *testing.T) {
 		HistoryBytes:                  50,
 		TotalBytes:                    150,
 		MaxTotalStorageBytesWorkspace: 300,
-	}, 200, nil)
+	}, 200, nil, callerID, false)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrWorkspaceStorageQuotaExceeded)
 

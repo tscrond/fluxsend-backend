@@ -594,7 +594,16 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 	if err != nil {
 		return nil, err
 	}
-	if err := workspaceUploadQuotaError(ctx, txq, workspaceID, quota, source.Size, &sourceVersionID); err != nil {
+	if err := workspaceUploadQuotaError(
+		ctx,
+		txq,
+		workspaceID,
+		quota,
+		source.Size,
+		&sourceVersionID,
+		callerID,
+		wsCanAdmin(role),
+	); err != nil {
 		return nil, err
 	}
 	latest, err := txq.GetLatestWorkspaceFileVersionNumber(ctx, uuid.NullUUID{UUID: fileID, Valid: true})

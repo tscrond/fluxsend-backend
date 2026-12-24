@@ -60,8 +60,10 @@ func WorkspaceUploadQuotaError(
 	quota sqlc.CheckWorkspaceResourceQuotaRow,
 	incoming int64,
 	excludeVersionID *uuid.UUID,
+	callerID uuid.UUID,
+	canDeleteAny bool,
 ) error {
-	return workspaceUploadQuotaError(ctx, queries, workspaceID, quota, incoming, excludeVersionID)
+	return workspaceUploadQuotaError(ctx, queries, workspaceID, quota, incoming, excludeVersionID, callerID, canDeleteAny)
 }
 
 func personalUploadQuotaError(
@@ -116,12 +118,14 @@ func workspaceUploadQuotaError(
 	quota sqlc.CheckWorkspaceResourceQuotaRow,
 	incoming int64,
 	excludeVersionID *uuid.UUID,
+	callerID uuid.UUID,
+	canDeleteAny bool,
 ) error {
 	switch {
 	case quota.FilesExceeded:
 		return ErrWorkspaceFileQuotaExceeded
 	case quota.StorageExceeded:
-		q := oldestWorkspaceVersionArgs(workspaceID, excludeVersionID)
+		q := oldestWorkspaceVersionArgs(workspaceID, excludeVersionID, callerID, canDeleteAny)
 		candidate, err := queries.GetOldestRemovableWorkspaceFileVersion(ctx, q)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -179,12 +183,23 @@ func oldestPersonalVersionArgs(ownerID uuid.UUID, excludeVersionID *uuid.UUID) s
 	}
 }
 
-func oldestWorkspaceVersionArgs(workspaceID uuid.UUID, excludeVersionID *uuid.UUID) sqlc.GetOldestRemovableWorkspaceFileVersionParams {
+func oldestWorkspaceVersionArgs(
+	workspaceID uuid.UUID,
+	excludeVersionID *uuid.UUID,
+	callerID uuid.UUID,
+	canDeleteAny bool,
+) sqlc.GetOldestRemovableWorkspaceFileVersionParams {
 	if excludeVersionID == nil {
-		return sqlc.GetOldestRemovableWorkspaceFileVersionParams{WorkspaceID: workspaceID}
+		return sqlc.GetOldestRemovableWorkspaceFileVersionParams{
+			WorkspaceID:  workspaceID,
+			CallerID:     callerID,
+			CanDeleteAny: canDeleteAny,
+		}
 	}
 	return sqlc.GetOldestRemovableWorkspaceFileVersionParams{
 		WorkspaceID:       workspaceID,
+		CallerID:          callerID,
+		CanDeleteAny:      canDeleteAny,
 		ExcludeVersionID:  true,
 		ExcludedVersionID: *excludeVersionID,
 	}

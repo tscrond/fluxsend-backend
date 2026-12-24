@@ -545,8 +545,8 @@ func TestFileService_Upload_CreatesFirstVersion(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
 	mock.ExpectQuery("CheckUploadQuotaIncoming").
 		WithArgs(ownerID, int64(5), "doc.txt").
-		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes"}).
-			AddRow(false, false, false, int64(0), int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"files_exceeded", "storage_exceeded", "daily_exceeded", "current_bytes", "history_bytes", "total_bytes", "max_total_storage_bytes"}).
+			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("LockFileByOwnerAndName").WillReturnError(sql.ErrNoRows)
 	fileMappingCapture := &uuidCaptureMatcher{}
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files")).

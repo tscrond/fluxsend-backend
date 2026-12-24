@@ -115,4 +115,24 @@ func TestVersionAwareQuotaQueries(t *testing.T) {
 	require.Equal(t, int64(300), workspaceQuota.CurrentBytes)
 	require.Equal(t, int64(50), workspaceQuota.HistoryBytes)
 	require.Equal(t, int64(350), workspaceQuota.TotalBytes)
+
+	candidate, err := queries.GetOldestRemovableWorkspaceFileVersion(
+		t.Context(),
+		sqlc.GetOldestRemovableWorkspaceFileVersionParams{
+			WorkspaceID:  workspaceID,
+			CallerID:     userID,
+			CanDeleteAny: true,
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), candidate.VersionNumber)
+
+	_, err = queries.GetOldestRemovableWorkspaceFileVersion(
+		t.Context(),
+		sqlc.GetOldestRemovableWorkspaceFileVersionParams{
+			WorkspaceID: workspaceID,
+			CallerID:    uuid.New(),
+		},
+	)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }

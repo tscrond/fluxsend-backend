@@ -472,7 +472,32 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota check failure")
 		return nil, err
 	}
-	if err := workspaceUploadQuotaError(ctx, txq, workspaceId, quota, uploadedSize, nil); err != nil {
+	canDeleteCandidateAny := false
+	if quota.StorageExceeded {
+		role, err := txq.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+			WorkspaceID: workspaceId,
+			UserID:      upload.OwnerID,
+		})
+		if err != nil {
+			w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "workspace role lookup failure")
+			return nil, err
+		}
+		if !wsCanWrite(role) {
+			w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "workspace role revoked")
+			return nil, ErrWsForbidden
+		}
+		canDeleteCandidateAny = wsCanAdmin(role)
+	}
+	if err := workspaceUploadQuotaError(
+		ctx,
+		txq,
+		workspaceId,
+		quota,
+		uploadedSize,
+		nil,
+		upload.OwnerID,
+		canDeleteCandidateAny,
+	); err != nil {
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "quota exceeded")
 		return nil, err
 	}
@@ -905,7 +930,32 @@ func (w *workspaceFileService) CreateWorkspaceFiles(ctx context.Context, workspa
 			cleanupObject("quota check failure")
 			return nil, err
 		}
-		if err := workspaceUploadQuotaError(ctx, txq, workspaceId, quota, putResult.Size, nil); err != nil {
+		canDeleteCandidateAny := false
+		if quota.StorageExceeded {
+			role, err := txq.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+				WorkspaceID: workspaceId,
+				UserID:      uploaderID,
+			})
+			if err != nil {
+				cleanupObject("workspace role lookup failure")
+				return nil, err
+			}
+			if !wsCanWrite(role) {
+				cleanupObject("workspace role revoked")
+				return nil, ErrWsForbidden
+			}
+			canDeleteCandidateAny = wsCanAdmin(role)
+		}
+		if err := workspaceUploadQuotaError(
+			ctx,
+			txq,
+			workspaceId,
+			quota,
+			putResult.Size,
+			nil,
+			uploaderID,
+			canDeleteCandidateAny,
+		); err != nil {
 			cleanupObject("quota exceeded")
 			return nil, err
 		}

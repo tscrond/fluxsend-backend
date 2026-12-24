@@ -219,8 +219,12 @@ JOIN workspace_files wf ON wf.id = fv.workspace_file_id
 WHERE wf.workspace_id = $1
   AND NOT fv.is_current
   AND (
-    NOT $2::BOOLEAN
-    OR fv.id <> $3
+    $2::BOOLEAN
+    OR wf.uploaded_by = $3
+  )
+  AND (
+    NOT $4::BOOLEAN
+    OR fv.id <> $5
   )
 ORDER BY fv.created_at, fv.version_number, fv.id
 LIMIT 1
@@ -228,6 +232,8 @@ LIMIT 1
 
 type GetOldestRemovableWorkspaceFileVersionParams struct {
 	WorkspaceID       uuid.UUID `json:"workspace_id"`
+	CanDeleteAny      bool      `json:"can_delete_any"`
+	CallerID          uuid.UUID `json:"caller_id"`
 	ExcludeVersionID  bool      `json:"exclude_version_id"`
 	ExcludedVersionID uuid.UUID `json:"excluded_version_id"`
 }
@@ -242,7 +248,13 @@ type GetOldestRemovableWorkspaceFileVersionRow struct {
 }
 
 func (q *Queries) GetOldestRemovableWorkspaceFileVersion(ctx context.Context, arg GetOldestRemovableWorkspaceFileVersionParams) (GetOldestRemovableWorkspaceFileVersionRow, error) {
-	row := q.db.QueryRowContext(ctx, getOldestRemovableWorkspaceFileVersion, arg.WorkspaceID, arg.ExcludeVersionID, arg.ExcludedVersionID)
+	row := q.db.QueryRowContext(ctx, getOldestRemovableWorkspaceFileVersion,
+		arg.WorkspaceID,
+		arg.CanDeleteAny,
+		arg.CallerID,
+		arg.ExcludeVersionID,
+		arg.ExcludedVersionID,
+	)
 	var i GetOldestRemovableWorkspaceFileVersionRow
 	err := row.Scan(
 		&i.VersionID,

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	storagetypes "github.com/tscrond/fluxsend-backend/internal/cloud_storage/types"
 	"github.com/tscrond/fluxsend-backend/internal/filedata"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
@@ -61,7 +62,15 @@ func (s *CoreHandlers) initWorkspaceUploadHandler(w http.ResponseWriter, r *http
 	}
 
 	folder := wsNormalizePathParam(req.Folder)
-	if exceedInfo, err := s.validateWorkspaceUploadLimits(r.Context(), workspaceID, folder, req.Filename, req.Size); err != nil {
+	if exceedInfo, err := s.validateWorkspaceUploadLimits(
+		r.Context(),
+		workspaceID,
+		folder,
+		req.Filename,
+		req.Size,
+		callerID,
+		wsCanAdmin(role),
+	); err != nil {
 		if writeStorageQuotaResponse(w, err) {
 			return
 		}
@@ -335,7 +344,15 @@ func (s *CoreHandlers) uploadWorkspaceFile(w http.ResponseWriter, r *http.Reques
 
 	folder := wsNormalizePathParam(r.FormValue("folder"))
 
-	if exceedInfo, err := s.validateWorkspaceUploadLimits(r.Context(), workspaceID, folder, header.Filename, header.Size); err != nil {
+	if exceedInfo, err := s.validateWorkspaceUploadLimits(
+		r.Context(),
+		workspaceID,
+		folder,
+		header.Filename,
+		header.Size,
+		callerID,
+		wsCanAdmin(role),
+	); err != nil {
 		if writeStorageQuotaResponse(w, err) {
 			return
 		}
@@ -413,7 +430,14 @@ func (s *CoreHandlers) mkdirWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if exceedInfo, err := s.validateWorkspaceResourceLimits(r.Context(), workspaceID, 0, workspaceQuotaChecks{folders: true}); err != nil {
+	if exceedInfo, err := s.validateWorkspaceResourceLimits(
+		r.Context(),
+		workspaceID,
+		0,
+		workspaceQuotaChecks{folders: true},
+		uuid.Nil,
+		false,
+	); err != nil {
 		if errors.Is(err, ErrWorkspaceFoldersLimitExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", exceedInfo)
 		} else {

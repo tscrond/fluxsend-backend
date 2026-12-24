@@ -122,6 +122,10 @@ JOIN workspace_files wf ON wf.id = fv.workspace_file_id
 WHERE wf.workspace_id = $1
   AND NOT fv.is_current
   AND (
+    sqlc.arg(can_delete_any)::BOOLEAN
+    OR wf.uploaded_by = sqlc.arg(caller_id)
+  )
+  AND (
     NOT sqlc.arg(exclude_version_id)::BOOLEAN
     OR fv.id <> sqlc.arg(excluded_version_id)
   )

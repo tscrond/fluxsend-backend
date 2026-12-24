@@ -33,6 +33,7 @@ func TestValidateWorkspaceUploadLimits_AllowsNewVersionAtFileLimit(t *testing.T)
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db)).Times(2)
 
 	workspaceID := uuid.New()
+	callerID := uuid.New()
 	mock.ExpectQuery(regexp.QuoteMeta("GetWorkspaceFileByName")).
 		WithArgs(workspaceID, "/docs", "report.pdf").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "md5_checksum", "path"}).
@@ -40,7 +41,7 @@ func TestValidateWorkspaceUploadLimits_AllowsNewVersionAtFileLimit(t *testing.T)
 	mock.ExpectQuery("GetWorkspaceQuotaDetails").
 		WillReturnRows(workspaceQuotaRows(1, 1))
 
-	exceeded, err := srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "docs/", "report.pdf", 10)
+	exceeded, err := srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "docs/", "report.pdf", 10, callerID, false)
 	require.NoError(t, err)
 	require.Nil(t, exceeded)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -55,11 +56,12 @@ func TestValidateWorkspaceUploadLimits_RejectsNewFileAtFileLimit(t *testing.T) {
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db)).Times(2)
 
 	workspaceID := uuid.New()
+	callerID := uuid.New()
 	mock.ExpectQuery("GetWorkspaceFileByName").WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("GetWorkspaceQuotaDetails").
 		WillReturnRows(workspaceQuotaRows(1, 1))
 
-	_, err = srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "/", "new.pdf", 10)
+	_, err = srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "/", "new.pdf", 10, callerID, false)
 	require.True(t, errors.Is(err, ErrWorkspaceFilesLimitExceeded))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
