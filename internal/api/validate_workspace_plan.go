@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -124,8 +125,13 @@ func (s *CoreHandlers) resolveWorkspaceRole(r *http.Request, callerID uuid.UUID)
 
 // wsNormalizePathParam normalises a URL query param to a canonical workspace path.
 func wsNormalizePathParam(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.TrimRight(p, "/")
 	if p == "" {
 		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		return "/" + p
 	}
 	return p
 }
