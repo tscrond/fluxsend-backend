@@ -34,12 +34,13 @@ func TestValidateWorkspaceUploadLimits_AllowsNewVersionAtFileLimit(t *testing.T)
 
 	workspaceID := uuid.New()
 	mock.ExpectQuery(regexp.QuoteMeta("GetWorkspaceFileByName")).
+		WithArgs(workspaceID, "/docs", "report.pdf").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "md5_checksum", "path"}).
-			AddRow(uuid.New(), "report.pdf", "checksum", "/"))
+			AddRow(uuid.New(), "report.pdf", "checksum", "/docs"))
 	mock.ExpectQuery("GetWorkspaceQuotaDetails").
 		WillReturnRows(workspaceQuotaRows(1, 1))
 
-	exceeded, err := srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "/", "report.pdf", 10)
+	exceeded, err := srv.validateWorkspaceUploadLimits(context.Background(), workspaceID, "docs/", "report.pdf", 10)
 	require.NoError(t, err)
 	require.Nil(t, exceeded)
 	require.NoError(t, mock.ExpectationsWereMet())
