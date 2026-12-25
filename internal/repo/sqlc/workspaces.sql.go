@@ -150,6 +150,24 @@ func (q *Queries) CheckWorkspacesPerUserQuota(ctx context.Context, ownerID uuid.
 	return workspaces_exceeded, err
 }
 
+const clearWorkspaceMemberSharePermissionForOwnerPromotion = `-- name: ClearWorkspaceMemberSharePermissionForOwnerPromotion :exec
+UPDATE workspace_members
+SET share_permission_override = NULL
+WHERE workspace_id = $1
+  AND user_id = $2
+  AND role <> 'owner'
+`
+
+type ClearWorkspaceMemberSharePermissionForOwnerPromotionParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) ClearWorkspaceMemberSharePermissionForOwnerPromotion(ctx context.Context, arg ClearWorkspaceMemberSharePermissionForOwnerPromotionParams) error {
+	_, err := q.db.ExecContext(ctx, clearWorkspaceMemberSharePermissionForOwnerPromotion, arg.WorkspaceID, arg.UserID)
+	return err
+}
+
 const countWorkspaceOwners = `-- name: CountWorkspaceOwners :one
 SELECT COUNT(*) FROM workspace_members
 WHERE workspace_id = $1 AND role = 'owner'
@@ -238,9 +256,16 @@ type CreateWorkspaceMemberParams struct {
 	Role        string    `json:"role"`
 }
 
-func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspaceMemberParams) (WorkspaceMember, error) {
+type CreateWorkspaceMemberRow struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Role        string    `json:"role"`
+	JoinedAt    time.Time `json:"joined_at"`
+}
+
+func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspaceMemberParams) (CreateWorkspaceMemberRow, error) {
 	row := q.db.QueryRowContext(ctx, createWorkspaceMember, arg.WorkspaceID, arg.UserID, arg.Role)
-	var i WorkspaceMember
+	var i CreateWorkspaceMemberRow
 	err := row.Scan(
 		&i.WorkspaceID,
 		&i.UserID,
@@ -525,7 +550,7 @@ func (q *Queries) GetWorkspaceInvites(ctx context.Context, workspaceID uuid.UUID
 }
 
 const getWorkspaceMember = `-- name: GetWorkspaceMember :one
-SELECT workspace_id, user_id, role, joined_at FROM workspace_members
+SELECT workspace_id, user_id, role, joined_at, share_permission_override FROM workspace_members
 WHERE workspace_id = $1 AND user_id = $2
 `
 
@@ -542,22 +567,24 @@ func (q *Queries) GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMember
 		&i.UserID,
 		&i.Role,
 		&i.JoinedAt,
+		&i.SharePermissionOverride,
 	)
 	return i, err
 }
 
 const getWorkspaceMembers = `-- name: GetWorkspaceMembers :many
-SELECT u.user_email, u.id, wm.role, wm.joined_at
+SELECT u.user_email, u.id, wm.role, wm.joined_at, wm.share_permission_override
 FROM workspace_members wm
 JOIN users u ON u.id = wm.user_id
 WHERE wm.workspace_id = $1
 `
 
 type GetWorkspaceMembersRow struct {
-	UserEmail string    `json:"user_email"`
-	ID        uuid.UUID `json:"id"`
-	Role      string    `json:"role"`
-	JoinedAt  time.Time `json:"joined_at"`
+	UserEmail               string       `json:"user_email"`
+	ID                      uuid.UUID    `json:"id"`
+	Role                    string       `json:"role"`
+	JoinedAt                time.Time    `json:"joined_at"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
 }
 
 func (q *Queries) GetWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]GetWorkspaceMembersRow, error) {
@@ -574,6 +601,7 @@ func (q *Queries) GetWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID
 			&i.ID,
 			&i.Role,
 			&i.JoinedAt,
+			&i.SharePermissionOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -719,6 +747,29 @@ func (q *Queries) GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID)
 	return i, err
 }
 
+const getWorkspaceSharePermission = `-- name: GetWorkspaceSharePermission :one
+SELECT
+  CASE
+    WHEN wm.role = 'owner' THEN true
+    ELSE COALESCE(wm.share_permission_override, wm.role IN ('admin', 'editor'))
+  END::BOOLEAN AS can_share
+FROM workspace_members wm
+JOIN workspaces w ON w.id = wm.workspace_id
+WHERE wm.workspace_id = $1 AND wm.user_id = $2
+`
+
+type GetWorkspaceSharePermissionParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetWorkspaceSharePermission(ctx context.Context, arg GetWorkspaceSharePermissionParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceSharePermission, arg.WorkspaceID, arg.UserID)
+	var can_share bool
+	err := row.Scan(&can_share)
+	return can_share, err
+}
+
 const listWorkspaceIDsByOwner = `-- name: ListWorkspaceIDsByOwner :many
 SELECT id FROM workspaces WHERE owner_id = $1
 `
@@ -833,6 +884,43 @@ type UpdateWorkspaceMemberRoleParams struct {
 func (q *Queries) UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) error {
 	_, err := q.db.ExecContext(ctx, updateWorkspaceMemberRole, arg.Role, arg.WorkspaceID, arg.UserID)
 	return err
+}
+
+const updateWorkspaceMemberSharePermission = `-- name: UpdateWorkspaceMemberSharePermission :execrows
+UPDATE workspace_members wm
+SET share_permission_override = $3
+FROM workspaces w
+WHERE wm.workspace_id = $1
+  AND wm.user_id = $2
+  AND w.id = wm.workspace_id
+  AND wm.role <> 'owner'
+  AND EXISTS (
+    SELECT 1
+    FROM workspace_members caller
+    WHERE caller.workspace_id = wm.workspace_id
+      AND caller.user_id = $4
+      AND caller.role IN ('owner', 'admin')
+  )
+`
+
+type UpdateWorkspaceMemberSharePermissionParams struct {
+	WorkspaceID             uuid.UUID    `json:"workspace_id"`
+	UserID                  uuid.UUID    `json:"user_id"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
+	CallerID                uuid.UUID    `json:"caller_id"`
+}
+
+func (q *Queries) UpdateWorkspaceMemberSharePermission(ctx context.Context, arg UpdateWorkspaceMemberSharePermissionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateWorkspaceMemberSharePermission,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.SharePermissionOverride,
+		arg.CallerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateWorkspaceRetention = `-- name: UpdateWorkspaceRetention :exec

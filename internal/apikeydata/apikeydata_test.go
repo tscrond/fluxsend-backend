@@ -55,6 +55,19 @@ func TestNewWorkspaceAPIKeyData_RequiresScopes(t *testing.T) {
 	assert.ErrorContains(t, err, "at least one scope is required")
 }
 
+func TestNewWorkspaceAPIKeyData_AcceptsWorkspaceShareScopes(t *testing.T) {
+	data, err := NewWorkspaceAPIKeyData(
+		"workspace share key",
+		"",
+		"generated-secret",
+		uuid.New(),
+		uuid.New(),
+		[]string{"workspaces:shares:read", "workspaces:shares:write", "workspaces:shares:delete"},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"workspaces:shares:read", "workspaces:shares:write", "workspaces:shares:delete"}, data.Scopes)
+}
+
 func TestNewPrivateAPIKeyData_HappyPath(t *testing.T) {
 	createdByID := uuid.New()
 

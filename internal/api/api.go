@@ -38,6 +38,7 @@ type CoreHandlers struct {
 	users            service.UserService
 	workspaces       service.WorkspaceService
 	workspaceFiles   service.WorkspaceFileService
+	workspaceShares  service.WorkspaceShareService
 	retention        service.WorkspaceRetentionService
 	apiKeys          service.APIKeyService
 	passwordAuth     service.PasswordAuthService
@@ -66,6 +67,7 @@ type CoreHandlersDependencies struct {
 	Users              service.UserService
 	Workspaces         service.WorkspaceService
 	WorkspaceFiles     service.WorkspaceFileService
+	WorkspaceShares    service.WorkspaceShareService
 	WorkspaceRetention service.WorkspaceRetentionService
 	ApiKeys            service.APIKeyService
 	PasswordAuth       service.PasswordAuthService
@@ -99,6 +101,7 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 		users:            deps.Users,
 		workspaces:       deps.Workspaces,
 		workspaceFiles:   deps.WorkspaceFiles,
+		workspaceShares:  deps.WorkspaceShares,
 		retention:        deps.WorkspaceRetention,
 		apiKeys:          deps.ApiKeys,
 		passwordAuth:     deps.PasswordAuth,
@@ -159,6 +162,7 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/delete", applyRouteMiddleware(s.deleteWorkspace, protected))
 	r.Handle("/workspaces/rename", applyRouteMiddleware(s.renameWorkspace, protected))
 	r.Handle("/workspaces/members/role", applyRouteMiddleware(s.changeMemberRole, protected))
+	r.Handle("/workspaces/members/share-permission", applyRouteMiddleware(s.changeMemberSharePermission, protected))
 
 	r.Handle("/workspaces/{workspace_id}/files/tree", applyRouteMiddleware(s.getWorkspaceFilesTree, protected))
 	r.Handle("/workspaces/{workspace_id}/files/upload", applyRouteMiddleware(s.uploadWorkspaceFile, protected, s.ensureUploadBucket))
@@ -179,6 +183,9 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Method(http.MethodDelete, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deleteWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, protected))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/shares", applyRouteMiddleware(s.createWorkspaceShare, protected))
+	r.Handle("/workspaces/{workspace_id}/shares", applyRouteMiddleware(s.listWorkspaceShares, protected))
+	r.Handle("/workspaces/{workspace_id}/shares/{share_id}/revoke", applyRouteMiddleware(s.revokeWorkspaceShare, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
 	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, protected))
 	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, protected))
@@ -190,6 +197,12 @@ func (s *CoreHandlers) registerSharingRoutes(r chi.Router, protected routeMiddle
 	r.Handle("/share/info/{token}", applyRouteMiddleware(s.publicShareInfo, nil))
 	r.Handle("/share/resolve/{token}", applyRouteMiddleware(s.resolvePublicShare, nil))
 	r.Handle("/share/revoke/{token}", applyRouteMiddleware(s.revokeShare, protected))
+	r.Handle("/workspace-d/{token}", applyRouteMiddleware(s.downloadThroughProxyWorkspace, nil))
+	r.Handle("/workspace-d/private/{token}", applyRouteMiddleware(s.downloadThroughProxyWorkspaceTargeted, protected))
+	r.Handle("/workspace-shares/info/{token}", applyRouteMiddleware(s.publicWorkspaceShareInfo, nil))
+	r.Handle("/workspace-shares/resolve/{token}", applyRouteMiddleware(s.resolvePublicWorkspaceShare, nil))
+	r.Handle("/workspace-shares/targeted/info/{token}", applyRouteMiddleware(s.targetedWorkspaceShareInfo, protected))
+	r.Handle("/workspace-shares/targeted/resolve/{token}", applyRouteMiddleware(s.resolveTargetedWorkspaceShare, protected))
 }
 
 func (s *CoreHandlers) registerUserRoutes(r chi.Router, protected routeMiddleware) {

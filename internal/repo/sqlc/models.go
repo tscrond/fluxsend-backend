@@ -294,8 +294,27 @@ type WorkspaceInvite struct {
 }
 
 type WorkspaceMember struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Role        string    `json:"role"`
-	JoinedAt    time.Time `json:"joined_at"`
+	WorkspaceID             uuid.UUID    `json:"workspace_id"`
+	UserID                  uuid.UUID    `json:"user_id"`
+	Role                    string       `json:"role"`
+	JoinedAt                time.Time    `json:"joined_at"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
+}
+
+type WorkspaceShare struct {
+	ID              uuid.UUID      `json:"id"`
+	WorkspaceID     uuid.UUID      `json:"workspace_id"`
+	WorkspaceFileID uuid.UUID      `json:"workspace_file_id"`
+	CreatedBy       uuid.NullUUID  `json:"created_by"`
+	RecipientUserID uuid.NullUUID  `json:"recipient_user_id"`
+	SharingToken    string         `json:"sharing_token"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	FailedAttempts  int32          `json:"failed_attempts"`
+	ReceivedSeenAt  sql.NullTime   `json:"received_seen_at"`
+	RevokedAt       sql.NullTime   `json:"revoked_at"`
+	RevokedBy       uuid.NullUUID  `json:"revoked_by"`
+	IsVersionPinned bool           `json:"is_version_pinned"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+	CreatedAt       time.Time      `json:"created_at"`
 }

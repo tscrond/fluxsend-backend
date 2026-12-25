@@ -27,6 +27,8 @@ const (
 	VersionActionDelete         = "delete"
 	VersionActionCommentUpdate  = "comment_update"
 	VersionActionRetention      = "retention"
+	VersionActionShareCreate    = "share_create"
+	VersionActionShareRevoke    = "share_revoke"
 
 	VersionOutcomeSucceeded = "succeeded"
 	VersionOutcomeFailed    = "failed"
