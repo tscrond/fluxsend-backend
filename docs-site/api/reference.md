@@ -42,6 +42,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/files/uploads/{upload_id} | Abort personal file multipart upload | Aborts an incomplete personal multipart upload and releases its uploaded parts. |
 | POST | /api/files/{file_id}/versions/{version_id}/restore | Restore personal file version | Creates a new immutable current version from a retained version. |
 | GET | /api/files/{file_id}/versions/{version_id} | Get personal file version | Returns immutable metadata for one retained personal-file version. |
+| PATCH | /api/files/{file_id}/versions/{version_id} | Update personal file version comment | Sets or clears a comment without changing the version's content, number, or current marker. The comment is limited to 500 Unicode characters and cannot contain control characters. |
 | DELETE | /api/files/{file_id}/versions/{version_id} | Delete personal file version | Permanently deletes a non-current personal file version. This action is irreversible. |
 | POST | /api/files/uploads/{upload_id}/parts/{part_id} | Upload personal file multipart part | Uploads one raw chunk for a personal multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
@@ -88,6 +89,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/workspaces/{workspace_id}/files/uploads/{upload_id} | Abort workspace file multipart upload | Aborts an incomplete workspace multipart upload and releases its uploaded parts. |
 | POST | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore | Restore workspace file version | Creates a new immutable current version from a retained version. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Get workspace file version | Returns immutable metadata for one retained workspace-file version. |
+| PATCH | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Update workspace file version comment | Sets or clears a comment without changing the version's content, number, or current marker. The comment is limited to 500 Unicode characters and cannot contain control characters. |
 | DELETE | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Delete workspace file version | Permanently deletes a non-current workspace file version. This action is irreversible. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id} | Upload workspace file multipart part | Uploads one raw chunk for a workspace multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 

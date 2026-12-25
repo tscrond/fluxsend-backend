@@ -187,7 +187,8 @@ type Querier interface {
 	RevokeWorkspaceAPIKey(ctx context.Context, arg RevokeWorkspaceAPIKeyParams) (ApiKey, error)
 	SaveFileUploadPart(ctx context.Context, arg SaveFileUploadPartParams) (int64, error)
 	ServerCapacitySummary(ctx context.Context) (ServerCapacitySummaryRow, error)
-	SetFileVersionComment(ctx context.Context, arg SetFileVersionCommentParams) (FileVersion, error)
+	SetPersonalFileVersionComment(ctx context.Context, arg SetPersonalFileVersionCommentParams) (FileVersion, error)
+	SetWorkspaceFileVersionComment(ctx context.Context, arg SetWorkspaceFileVersionCommentParams) (FileVersion, error)
 	UpdateFileCurrentContent(ctx context.Context, arg UpdateFileCurrentContentParams) error
 	UpdateFileNameByID(ctx context.Context, arg UpdateFileNameByIDParams) error
 	UpdateFileNameByOwnerAndName(ctx context.Context, arg UpdateFileNameByOwnerAndNameParams) error

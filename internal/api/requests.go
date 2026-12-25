@@ -95,3 +95,8 @@ type WorkspaceFolderCreateRequest struct {
 type RestoreFileVersionRequest struct {
 	ExpectedCurrentVersionID string `json:"expected_current_version_id" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
+
+type UpdateFileVersionCommentRequest struct {
+	Comment                  string `json:"comment" maxLength:"500" example:"Approved client copy"`
+	ExpectedCurrentVersionID string `json:"expected_current_version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
+}

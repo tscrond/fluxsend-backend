@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -21,13 +23,16 @@ import (
 const (
 	defaultVersionPageLimit = 50
 	maxVersionPageLimit     = 100
+	maxVersionCommentLength = 500
 )
 
 var (
-	ErrFileVersionNotFound  = errors.New("file version not found")
-	ErrInvalidVersionCursor = errors.New("invalid version cursor")
-	ErrVersionConflict      = errors.New("current file version changed")
-	ErrFileVersionIsCurrent = errors.New("current file version cannot be deleted")
+	ErrFileVersionNotFound   = errors.New("file version not found")
+	ErrInvalidVersionCursor  = errors.New("invalid version cursor")
+	ErrVersionConflict       = errors.New("current file version changed")
+	ErrFileVersionIsCurrent  = errors.New("current file version cannot be deleted")
+	ErrVersionCommentTooLong = errors.New("comment exceeds 500 character limit")
+	ErrVersionCommentInvalid = errors.New("comment contains control characters")
 )
 
 type FileVersionResult struct {
@@ -64,11 +69,13 @@ type FileVersionService interface {
 	GetPersonalVersionDownloadInfo(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionDownloadInfo, error)
 	RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 	DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) error
+	UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 	ListWorkspaceVersions(ctx context.Context, workspaceID, fileID, callerID uuid.UUID, cursor string, limit int) (*FileVersionPage, error)
 	GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error)
 	GetWorkspaceVersionDownloadInfo(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionDownloadInfo, error)
 	RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 	DeleteWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) error
+	UpdateWorkspaceVersionComment(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error)
 }
 
 type fileVersionService struct {
@@ -369,6 +376,57 @@ func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID u
 	}
 	committed = true
 	return nil
+}
+
+func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+	if err := validateVersionComment(comment); err != nil {
+		return nil, err
+	}
+	if s.repo == nil {
+		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
+	}
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockUserForUpdate(ctx, userID); err != nil {
+		return nil, versionStorageError(err)
+	}
+	if _, err := txq.GetFileByOwnerAndID(ctx, sqlc.GetFileByOwnerAndIDParams{OwnerID: userID, ID: fileID}); err != nil {
+		return nil, versionStorageError(err)
+	}
+	if _, err := txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
+		ID:             versionID,
+	}); err != nil {
+		return nil, versionStorageError(err)
+	}
+	current, currentErr := txq.GetCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: fileID, Valid: true})
+	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	version, err := txq.SetPersonalFileVersionComment(ctx, sqlc.SetPersonalFileVersionCommentParams{
+		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
+		ID:             versionID,
+		Comment:        comment,
+	})
+	if err != nil {
+		return nil, versionStorageError(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	committed = true
+	logger.FromContext(ctx).Infow("file version comment updated", "user_id", userID, "file_id", fileID, "version_id", versionID, "comment_present", comment != "")
+	result := personalVersionResult(version, fileID)
+	return &result, nil
 }
 
 func (s *fileVersionService) GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error) {
@@ -726,6 +784,68 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 	return nil
 }
 
+func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+	if err := validateVersionComment(comment); err != nil {
+		return nil, err
+	}
+	if s.repo == nil {
+		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
+	}
+	tx, err := s.repo.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	txq := s.repo.Queries().WithTx(tx)
+	if _, err := txq.LockWorkspace(ctx, workspaceID); err != nil {
+		return nil, versionStorageError(err)
+	}
+	role, err := txq.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{WorkspaceID: workspaceID, UserID: callerID})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrWsForbidden
+		}
+		return nil, err
+	}
+	if !wsCanWrite(role) {
+		return nil, ErrWsForbidden
+	}
+	if _, err := txq.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{ID: fileID, WorkspaceID: workspaceID}); err != nil {
+		return nil, versionStorageError(err)
+	}
+	if _, err := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              versionID,
+	}); err != nil {
+		return nil, versionStorageError(err)
+	}
+	current, currentErr := txq.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileID, Valid: true})
+	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	version, err := txq.SetWorkspaceFileVersionComment(ctx, sqlc.SetWorkspaceFileVersionCommentParams{
+		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+		ID:              versionID,
+		Comment:         comment,
+	})
+	if err != nil {
+		return nil, versionStorageError(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	committed = true
+	logger.FromContext(ctx).Infow("file version comment updated", "workspace_id", workspaceID, "file_id", fileID, "version_id", versionID, "caller_id", callerID, "comment_present", comment != "")
+	result := personalVersionResult(version, 0)
+	result.FileID = fileID.String()
+	return &result, nil
+}
+
 func (s *fileVersionService) GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error) {
 	if _, err := s.queries.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
 		WorkspaceID: workspaceID,
@@ -799,6 +919,23 @@ func ensureExpectedCurrentVersion(current sqlc.FileVersion, currentErr error, ex
 		return ErrVersionConflict
 	}
 	return nil
+}
+
+func validateVersionComment(comment string) error {
+	if !utf8.ValidString(comment) || strings.IndexFunc(comment, unicode.IsControl) >= 0 {
+		return ErrVersionCommentInvalid
+	}
+	if utf8.RuneCountInString(comment) > maxVersionCommentLength {
+		return ErrVersionCommentTooLong
+	}
+	return nil
+}
+
+func versionStorageError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrFileVersionNotFound
+	}
+	return err
 }
 
 func (s *fileVersionService) deleteRestoreObject(ctx context.Context, objectKey, bucket string) {
