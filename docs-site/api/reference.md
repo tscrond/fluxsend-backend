@@ -36,7 +36,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/files/delete/batch | Delete multiple files | Deletes several personal files in one request. |
 | DELETE | /api/files/delete | Delete a file | Deletes a file from the authenticated user's personal storage. |
 | GET | /api/files/{file_id}/versions | List personal file versions | Returns immutable versions of a personal file, newest first. |
-| GET | /api/files/{file_id}/version-operations | List personal file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
+| GET | /api/files/{file_id}/version-operations | List personal file version operations | Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed. |
 | GET | /api/files/{file_id}/retention | Get personal file version retention | Returns the file override, effective age duration and source, and audit metadata for the personal-file owner. |
 | PATCH | /api/files/{file_id}/retention | Update personal file version retention | Sets an explicit 3600–31536000 second override or clears it to inherit the plan. Changes are evaluated by a later retention run and never delete versions immediately. |
 | GET | /api/files/{checksum}/note | Get file note | Returns the note content for a file identified by checksum and file name. |
@@ -88,7 +88,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | GET | /api/workspaces/{workspace_id}/files/download | Download workspace file | Creates a signed download URL for a workspace file and redirects or proxies based on mode. |
 | DELETE | /api/workspaces/{workspace_id}/files/delete | Delete workspace file | Deletes a workspace file when the caller has write access. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/versions | List workspace file versions | Returns immutable versions of a workspace file, newest first. |
-| GET | /api/workspaces/{workspace_id}/files/{file_id}/version-operations | List workspace file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/version-operations | List workspace file version operations | Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the workspace file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/retention | Get workspace file version retention | Returns the file override, effective age duration and source, and audit metadata for workspace owners and admins. |
 | PATCH | /api/workspaces/{workspace_id}/files/{file_id}/retention | Update workspace file version retention | Sets an explicit 3600–31536000 second override or clears it to inherit the workspace or plan policy. Only workspace owners and admins may update it, and changes never delete versions immediately. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/complete | Complete workspace file multipart upload | Finalizes a workspace multipart upload after all parts have been uploaded and creates the file. |

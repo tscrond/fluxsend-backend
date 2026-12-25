@@ -13,7 +13,7 @@ import (
 
 // listPersonalVersionOperations returns append-only version activity for a personal file.
 // @Summary List personal file version operations
-// @Description Returns newest-first version operation history with an opaque pagination cursor.
+// @Description Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed.
 // @Tags Files
 // @Param file_id path int true "Personal file ID"
 // @Param limit query int false "Maximum operations to return (default 50, max 100)"
@@ -55,7 +55,7 @@ func (s *CoreHandlers) listPersonalVersionOperations(w http.ResponseWriter, r *h
 
 // listWorkspaceVersionOperations returns append-only version activity for a workspace file.
 // @Summary List workspace file version operations
-// @Description Returns newest-first version operation history with an opaque pagination cursor.
+// @Description Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the workspace file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed.
 // @Tags Workspace Files
 // @Param workspace_id path string true "Workspace ID"
 // @Param file_id path string true "Workspace file ID"

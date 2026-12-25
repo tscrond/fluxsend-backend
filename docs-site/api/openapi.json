@@ -4503,7 +4503,7 @@
     },
     "/api/files/{file_id}/version-operations": {
       "get": {
-        "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+        "description": "Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed.",
         "parameters": [
           {
             "description": "Personal file ID",
@@ -8388,7 +8388,7 @@
     },
     "/api/workspaces/{workspace_id}/files/{file_id}/version-operations": {
       "get": {
-        "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+        "description": "Returns newest-first version operation history with an opaque pagination cursor. Cleanup uses the workspace file's current effective age policy; version-count limits never purge history, and actor snapshots remain until the event is removed.",
         "parameters": [
           {
             "description": "Workspace ID",
