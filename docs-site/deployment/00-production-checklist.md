@@ -23,7 +23,7 @@ Single-origin (`https://app.example.com`) is recommended: the frontend nginx pro
 **Object storage**
 
 - [ ] MinIO: set root user/password; bucket auto-created; keep console 9001 private; prefer a dedicated user over root creds
-- [ ] S3: bucket + IAM with PutObject/GetObject/DeleteObject/ListBucket
+- [ ] S3: bucket + IAM with object CRUD, multipart upload cleanup, and bucket/version listing permissions
 - [ ] GCS: service account with `storage.objectAdmin` + `storage.admin`, JSON key, base bucket
 - [ ] CloudFront (S3 only): distribution, key pair, RSA private key on host
 
