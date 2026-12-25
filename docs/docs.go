@@ -7053,6 +7053,9 @@ const docTemplate = `{
         "service.FileTreeEntry": {
             "type": "object",
             "properties": {
+                "current_version_number": {
+                    "type": "integer"
+                },
                 "file_type": {
                     "type": "string"
                 },
@@ -7453,6 +7456,9 @@ const docTemplate = `{
             "properties": {
                 "created_at": {
                     "type": "string"
+                },
+                "current_version_number": {
+                    "type": "integer"
                 },
                 "file_type": {
                     "type": "string"

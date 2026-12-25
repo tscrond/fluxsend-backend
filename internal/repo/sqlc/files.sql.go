@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -174,6 +175,69 @@ func (q *Queries) GetFilesByOwner(ctx context.Context, ownerID uuid.UUID) ([]Fil
 			&i.VersionRetentionSeconds,
 			&i.RetentionUpdatedBy,
 			&i.RetentionUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFilesWithCurrentVersionsByOwner = `-- name: GetFilesWithCurrentVersionsByOwner :many
+SELECT f.id, f.file_name, f.file_type, f.size, f.md5_checksum, f.private_download_token, f.owner_id, f.storage_mapping, f.created_at, f.version_retention_seconds, f.retention_updated_by, f.retention_updated_at,
+       COALESCE(fv.version_number, 0)::INTEGER AS current_version_number
+FROM files f
+LEFT JOIN file_versions fv
+  ON fv.personal_file_id = f.id
+ AND fv.is_current
+WHERE f.owner_id = $1
+`
+
+type GetFilesWithCurrentVersionsByOwnerRow struct {
+	ID                      int32          `json:"id"`
+	FileName                string         `json:"file_name"`
+	FileType                sql.NullString `json:"file_type"`
+	Size                    sql.NullInt64  `json:"size"`
+	Md5Checksum             string         `json:"md5_checksum"`
+	PrivateDownloadToken    sql.NullString `json:"private_download_token"`
+	OwnerID                 uuid.UUID      `json:"owner_id"`
+	StorageMapping          uuid.UUID      `json:"storage_mapping"`
+	CreatedAt               time.Time      `json:"created_at"`
+	VersionRetentionSeconds sql.NullInt64  `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID  `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime   `json:"retention_updated_at"`
+	CurrentVersionNumber    int32          `json:"current_version_number"`
+}
+
+func (q *Queries) GetFilesWithCurrentVersionsByOwner(ctx context.Context, ownerID uuid.UUID) ([]GetFilesWithCurrentVersionsByOwnerRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFilesWithCurrentVersionsByOwner, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFilesWithCurrentVersionsByOwnerRow
+	for rows.Next() {
+		var i GetFilesWithCurrentVersionsByOwnerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FileName,
+			&i.FileType,
+			&i.Size,
+			&i.Md5Checksum,
+			&i.PrivateDownloadToken,
+			&i.OwnerID,
+			&i.StorageMapping,
+			&i.CreatedAt,
+			&i.VersionRetentionSeconds,
+			&i.RetentionUpdatedBy,
+			&i.RetentionUpdatedAt,
+			&i.CurrentVersionNumber,
 		); err != nil {
 			return nil, err
 		}

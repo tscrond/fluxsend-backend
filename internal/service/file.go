@@ -26,11 +26,12 @@ import (
 
 // FileTreeEntry describes a single file within the virtual filesystem tree.
 type FileTreeEntry struct {
-	ID          int32  `json:"id"`
-	Name        string `json:"name"`
-	FileType    string `json:"file_type"`
-	Size        int64  `json:"size"`
-	MD5Checksum string `json:"md5_checksum"`
+	ID                   int32  `json:"id"`
+	Name                 string `json:"name"`
+	FileType             string `json:"file_type"`
+	Size                 int64  `json:"size"`
+	MD5Checksum          string `json:"md5_checksum"`
+	CurrentVersionNumber int32  `json:"current_version_number"`
 }
 
 // FilesTree is the result of a directory listing at a given path.
@@ -779,7 +780,7 @@ func buildCompletedParts(rows []sqlc.FileUploadPart, expectedSize int64) ([]stor
 }
 
 func (s *fileService) GetFilesTree(ctx context.Context, userID uuid.UUID, path string) (*FilesTree, error) {
-	filesByOwner, err := s.queries.GetFilesByOwner(ctx, userID)
+	filesByOwner, err := s.queries.GetFilesWithCurrentVersionsByOwner(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -796,11 +797,12 @@ func (s *fileService) GetFilesTree(ctx context.Context, userID uuid.UUID, path s
 			continue
 		}
 		files = append(files, FileTreeEntry{
-			ID:          f.ID,
-			Name:        f.FileName,
-			FileType:    f.FileType.String,
-			Size:        f.Size.Int64,
-			MD5Checksum: f.Md5Checksum,
+			ID:                   f.ID,
+			Name:                 f.FileName,
+			FileType:             f.FileType.String,
+			Size:                 f.Size.Int64,
+			MD5Checksum:          f.Md5Checksum,
+			CurrentVersionNumber: f.CurrentVersionNumber,
 		})
 	}
 

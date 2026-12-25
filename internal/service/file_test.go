@@ -129,12 +129,18 @@ func TestFileService_GetFilesTree_HappyPath(t *testing.T) {
 	svc := newFileTestSvc(q, stor)
 
 	ownerID := uuid.New()
-	files := []sqlc.File{
-		{FileName: "doc.txt", FileType: sql.NullString{Valid: true, String: "text/plain"}, Size: sql.NullInt64{Valid: true, Int64: 512}, Md5Checksum: "abc123"},
-		{FileName: "imgs/photo.jpg", FileType: sql.NullString{Valid: true, String: "image/jpeg"}, Size: sql.NullInt64{Valid: true, Int64: 1024}, Md5Checksum: "def456"},
+	files := []sqlc.GetFilesWithCurrentVersionsByOwnerRow{
+		{
+			FileName:             "doc.txt",
+			FileType:             sql.NullString{Valid: true, String: "text/plain"},
+			Size:                 sql.NullInt64{Valid: true, Int64: 512},
+			Md5Checksum:          "abc123",
+			CurrentVersionNumber: 4,
+		},
+		{FileName: "imgs/photo.jpg", FileType: sql.NullString{Valid: true, String: "image/jpeg"}, Size: sql.NullInt64{Valid: true, Int64: 1024}, Md5Checksum: "def456", CurrentVersionNumber: 1},
 	}
 
-	q.EXPECT().GetFilesByOwner(gomock.Any(), ownerID).Return(files, nil)
+	q.EXPECT().GetFilesWithCurrentVersionsByOwner(gomock.Any(), ownerID).Return(files, nil)
 
 	tree, err := svc.GetFilesTree(context.Background(), ownerID, "")
 
@@ -142,6 +148,7 @@ func TestFileService_GetFilesTree_HappyPath(t *testing.T) {
 	assert.Equal(t, "", tree.Path)
 	assert.Len(t, tree.Files, 1)
 	assert.Equal(t, "doc.txt", tree.Files[0].Name)
+	assert.Equal(t, int32(4), tree.Files[0].CurrentVersionNumber)
 	assert.Len(t, tree.Folders, 1)
 	assert.Equal(t, "imgs", tree.Folders[0])
 }
@@ -153,13 +160,13 @@ func TestFileService_GetFilesTree_SubPath(t *testing.T) {
 	svc := newFileTestSvc(q, stor)
 
 	ownerID := uuid.New()
-	files := []sqlc.File{
+	files := []sqlc.GetFilesWithCurrentVersionsByOwnerRow{
 		{FileName: "imgs/photo.jpg"},
 		{FileName: "imgs/sub/nested.jpg"},
 		{FileName: "doc.txt"},
 	}
 
-	q.EXPECT().GetFilesByOwner(gomock.Any(), ownerID).Return(files, nil)
+	q.EXPECT().GetFilesWithCurrentVersionsByOwner(gomock.Any(), ownerID).Return(files, nil)
 
 	tree, err := svc.GetFilesTree(context.Background(), ownerID, "imgs")
 
@@ -178,7 +185,7 @@ func TestFileService_GetFilesTree_DBError(t *testing.T) {
 	svc := newFileTestSvc(q, stor)
 
 	dbErr := errors.New("db unavailable")
-	q.EXPECT().GetFilesByOwner(gomock.Any(), gomock.Any()).Return(nil, dbErr)
+	q.EXPECT().GetFilesWithCurrentVersionsByOwner(gomock.Any(), gomock.Any()).Return(nil, dbErr)
 
 	_, err := svc.GetFilesTree(context.Background(), uuid.New(), "")
 	assert.ErrorIs(t, err, dbErr)
@@ -190,7 +197,7 @@ func TestFileService_GetFilesTree_EmptyResult(t *testing.T) {
 	stor := mocks.NewMockObjectStorage(ctrl)
 	svc := newFileTestSvc(q, stor)
 
-	q.EXPECT().GetFilesByOwner(gomock.Any(), gomock.Any()).Return(nil, nil)
+	q.EXPECT().GetFilesWithCurrentVersionsByOwner(gomock.Any(), gomock.Any()).Return(nil, nil)
 
 	tree, err := svc.GetFilesTree(context.Background(), uuid.New(), "")
 	require.NoError(t, err)

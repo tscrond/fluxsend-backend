@@ -12,6 +12,15 @@ RETURNING *;
 -- name: GetFilesByOwner :many
 SELECT * FROM files WHERE owner_id = $1;
 
+-- name: GetFilesWithCurrentVersionsByOwner :many
+SELECT f.*,
+       COALESCE(fv.version_number, 0)::INTEGER AS current_version_number
+FROM files f
+LEFT JOIN file_versions fv
+  ON fv.personal_file_id = f.id
+ AND fv.is_current
+WHERE f.owner_id = $1;
+
 -- name: GetFileByOwnerAndName :one
 SELECT id, file_name, md5_checksum, storage_mapping
 FROM files

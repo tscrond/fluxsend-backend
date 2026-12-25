@@ -2024,6 +2024,9 @@
       },
       "service.FileTreeEntry": {
         "properties": {
+          "current_version_number": {
+            "type": "integer"
+          },
           "file_type": {
             "type": "string"
           },
@@ -2424,6 +2427,9 @@
         "properties": {
           "created_at": {
             "type": "string"
+          },
+          "current_version_number": {
+            "type": "integer"
           },
           "file_type": {
             "type": "string"
