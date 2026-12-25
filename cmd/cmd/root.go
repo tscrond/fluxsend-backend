@@ -131,6 +131,9 @@ func RunDeveloperAPI(cmd *cobra.Command, args []string) {
 		service.DefaultAbandonedUploadMaxAge,
 		service.DefaultAbandonedUploadBatchSize,
 	).Start(cleanupCtx)
+	if baseRuntimeConfig.VersionRetention.Enabled {
+		baseRuntime.VersionRetention.Start(cleanupCtx)
+	}
 
 	cliServer := runtime.BuildCLIServer(log, cliConfig, baseRuntime)
 
@@ -208,6 +211,9 @@ func RunFullBackend(cmd *cobra.Command, args []string) {
 		service.DefaultAbandonedUploadMaxAge,
 		service.DefaultAbandonedUploadBatchSize,
 	).Start(cleanupCtx)
+	if baseRuntimeConfig.VersionRetention.Enabled {
+		baseRuntime.VersionRetention.Start(cleanupCtx)
+	}
 
 	apiServerRuntime, err := runtime.BuildAPIServerRuntime(log, apiConfig, baseRuntime)
 	if err != nil {

@@ -50,6 +50,7 @@ func workspaceFileRows(file sqlc.WorkspaceFile) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "workspace_id", "uploaded_by", "file_name", "file_type", "size",
 		"md5_checksum", "path", "created_at",
+		"version_retention_seconds", "retention_updated_by", "retention_updated_at",
 	}).AddRow(
 		file.ID,
 		file.WorkspaceID,
@@ -60,6 +61,9 @@ func workspaceFileRows(file sqlc.WorkspaceFile) *sqlmock.Rows {
 		file.Md5Checksum,
 		file.Path,
 		file.CreatedAt,
+		file.VersionRetentionSeconds,
+		file.RetentionUpdatedBy,
+		file.RetentionUpdatedAt,
 	)
 }
 
@@ -291,9 +295,10 @@ func TestWorkspaceFileService_CreateWorkspaceFiles_CommitErrorRetainsObject(t *t
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO workspace_files")).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "workspace_id", "uploaded_by", "file_name", "file_type", "size", "md5_checksum", "path", "created_at",
+			"version_retention_seconds", "retention_updated_by", "retention_updated_at",
 		}).AddRow(
 			uuid.New(), wsID, uploaderID, "doc.txt", sql.NullString{Valid: true, String: "text/plain"},
-			int64(5), sql.NullString{Valid: true, String: "md5"}, "/", time.Now(),
+			int64(5), sql.NullString{Valid: true, String: "md5"}, "/", time.Now(), nil, nil, nil,
 		))
 	mock.ExpectQuery("INSERT INTO file_versions").
 		WillReturnRows(workspaceFileVersionRows(uuid.New(), uuid.New(), 1, uuid.NewString(), 5, "md5", true, time.Now()))

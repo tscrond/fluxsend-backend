@@ -47,6 +47,15 @@ func (s *CoreHandlers) quickShare(w http.ResponseWriter, r *http.Request) {
 		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_json")
 		return
 	}
+	var pinnedVersionID *uuid.UUID
+	if req.VersionID != "" {
+		versionID, err := uuid.Parse(req.VersionID)
+		if err != nil {
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_version_id")
+			return
+		}
+		pinnedVersionID = &versionID
+	}
 	if req.Object == "" {
 		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "object is required")
 		return
@@ -62,10 +71,14 @@ func (s *CoreHandlers) quickShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.shares.QuickShare(r.Context(), authUser.Email, userUUID, req.Object, req.Duration, req.Password)
+	result, err := s.shares.QuickShare(r.Context(), authUser.Email, userUUID, req.Object, req.Duration, req.Password, pinnedVersionID)
 	if err != nil {
 		if errors.Is(err, service.ErrShareQuotaExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", shareLimitExceededInfo(authUserWithPlan.UserPlan))
+			return
+		}
+		if errors.Is(err, service.ErrFileVersionNotFound) {
+			pkg.WriteJSONResponse(w, http.StatusNotFound, "", "file_version_not_found")
 			return
 		}
 		if errors.Is(err, sql.ErrNoRows) {

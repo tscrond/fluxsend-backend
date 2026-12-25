@@ -68,15 +68,18 @@ type EmailVerificationChallenge struct {
 }
 
 type File struct {
-	ID                   int32          `json:"id"`
-	FileName             string         `json:"file_name"`
-	FileType             sql.NullString `json:"file_type"`
-	Size                 sql.NullInt64  `json:"size"`
-	Md5Checksum          string         `json:"md5_checksum"`
-	PrivateDownloadToken sql.NullString `json:"private_download_token"`
-	OwnerID              uuid.UUID      `json:"owner_id"`
-	StorageMapping       uuid.UUID      `json:"storage_mapping"`
-	CreatedAt            time.Time      `json:"created_at"`
+	ID                      int32          `json:"id"`
+	FileName                string         `json:"file_name"`
+	FileType                sql.NullString `json:"file_type"`
+	Size                    sql.NullInt64  `json:"size"`
+	Md5Checksum             string         `json:"md5_checksum"`
+	PrivateDownloadToken    sql.NullString `json:"private_download_token"`
+	OwnerID                 uuid.UUID      `json:"owner_id"`
+	StorageMapping          uuid.UUID      `json:"storage_mapping"`
+	CreatedAt               time.Time      `json:"created_at"`
+	VersionRetentionSeconds sql.NullInt64  `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID  `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime   `json:"retention_updated_at"`
 }
 
 type FileUpload struct {
@@ -122,6 +125,49 @@ type FileVersion struct {
 	IsCurrent       bool           `json:"is_current"`
 }
 
+type FileVersionOperation struct {
+	ID                  uuid.UUID       `json:"id"`
+	PersonalFileID      sql.NullInt32   `json:"personal_file_id"`
+	WorkspaceFileID     uuid.NullUUID   `json:"workspace_file_id"`
+	WorkspaceID         uuid.NullUUID   `json:"workspace_id"`
+	TargetUploadID      uuid.NullUUID   `json:"target_upload_id"`
+	ActorKind           string          `json:"actor_kind"`
+	ActorID             string          `json:"actor_id"`
+	ActorDisplay        string          `json:"actor_display"`
+	Action              string          `json:"action"`
+	SourceVersionID     uuid.NullUUID   `json:"source_version_id"`
+	ResultVersionID     uuid.NullUUID   `json:"result_version_id"`
+	SourceVersionNumber sql.NullInt32   `json:"source_version_number"`
+	ResultVersionNumber sql.NullInt32   `json:"result_version_number"`
+	CreatedAt           time.Time       `json:"created_at"`
+	Outcome             string          `json:"outcome"`
+	Reason              string          `json:"reason"`
+	Source              string          `json:"source"`
+	CorrelationID       string          `json:"correlation_id"`
+	AttemptKey          string          `json:"attempt_key"`
+	Detail              json.RawMessage `json:"detail"`
+}
+
+type FileVersionRetentionRelease struct {
+	VersionID       uuid.UUID     `json:"version_id"`
+	VersionNumber   int32         `json:"version_number"`
+	Scope           string        `json:"scope"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	WorkspaceID     uuid.NullUUID `json:"workspace_id"`
+	Bucket          string        `json:"bucket"`
+	StorageKey      string        `json:"storage_key"`
+	Size            int64         `json:"size"`
+	State           string        `json:"state"`
+	ClaimToken      uuid.UUID     `json:"claim_token"`
+	LeaseExpiresAt  time.Time     `json:"lease_expires_at"`
+	RetryAfter      sql.NullTime  `json:"retry_after"`
+	Attempts        int32         `json:"attempts"`
+	LastErrorCode   string        `json:"last_error_code"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
 type Identity struct {
 	ID             uuid.UUID      `json:"id"`
 	UserID         uuid.UUID      `json:"user_id"`
@@ -152,21 +198,23 @@ type PasswordCredential struct {
 }
 
 type Plan struct {
-	ID                            uuid.UUID `json:"id"`
-	Name                          string    `json:"name"`
-	MaxTotalStorageBytes          int64     `json:"max_total_storage_bytes"`
-	MaxFileSizeBytes              int64     `json:"max_file_size_bytes"`
-	MaxFiles                      int32     `json:"max_files"`
-	MaxFilesSentPerDay            int32     `json:"max_files_sent_per_day"`
-	MaxSharesPerDay               int32     `json:"max_shares_per_day"`
-	CreatedAt                     time.Time `json:"created_at"`
-	MaxFilesWorkspace             int64     `json:"max_files_workspace"`
-	MaxUserWorkspaces             int64     `json:"max_user_workspaces"`
-	MaxTotalStorageBytesWorkspace int64     `json:"max_total_storage_bytes_workspace"`
-	MaxUsersWorkspace             int64     `json:"max_users_workspace"`
-	MaxWorkspaceFolders           int64     `json:"max_workspace_folders"`
-	MaxPrivateApiKeys             int64     `json:"max_private_api_keys"`
-	MaxWorkspaceApiKeys           int64     `json:"max_workspace_api_keys"`
+	ID                            uuid.UUID     `json:"id"`
+	Name                          string        `json:"name"`
+	MaxTotalStorageBytes          int64         `json:"max_total_storage_bytes"`
+	MaxFileSizeBytes              int64         `json:"max_file_size_bytes"`
+	MaxFiles                      int32         `json:"max_files"`
+	MaxFilesSentPerDay            int32         `json:"max_files_sent_per_day"`
+	MaxSharesPerDay               int32         `json:"max_shares_per_day"`
+	CreatedAt                     time.Time     `json:"created_at"`
+	MaxFilesWorkspace             int64         `json:"max_files_workspace"`
+	MaxUserWorkspaces             int64         `json:"max_user_workspaces"`
+	MaxTotalStorageBytesWorkspace int64         `json:"max_total_storage_bytes_workspace"`
+	MaxUsersWorkspace             int64         `json:"max_users_workspace"`
+	MaxWorkspaceFolders           int64         `json:"max_workspace_folders"`
+	MaxPrivateApiKeys             int64         `json:"max_private_api_keys"`
+	MaxWorkspaceApiKeys           int64         `json:"max_workspace_api_keys"`
+	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds       int64         `json:"version_retention_seconds"`
 }
 
 type PlanFeature struct {
@@ -184,17 +232,19 @@ type Session struct {
 }
 
 type Share struct {
-	ID             int32          `json:"id"`
-	SharedBy       sql.NullString `json:"shared_by"`
-	SharedFor      sql.NullString `json:"shared_for"`
-	SharingToken   string         `json:"sharing_token"`
-	FileID         sql.NullInt32  `json:"file_id"`
-	CreatedAt      sql.NullTime   `json:"created_at"`
-	ExpiresAt      time.Time      `json:"expires_at"`
-	ReceivedSeenAt sql.NullTime   `json:"received_seen_at"`
-	SharedByUserID uuid.NullUUID  `json:"shared_by_user_id"`
-	PasswordHash   sql.NullString `json:"password_hash"`
-	FailedAttempts int32          `json:"failed_attempts"`
+	ID              int32          `json:"id"`
+	SharedBy        sql.NullString `json:"shared_by"`
+	SharedFor       sql.NullString `json:"shared_for"`
+	SharingToken    string         `json:"sharing_token"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	CreatedAt       sql.NullTime   `json:"created_at"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	ReceivedSeenAt  sql.NullTime   `json:"received_seen_at"`
+	SharedByUserID  uuid.NullUUID  `json:"shared_by_user_id"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	FailedAttempts  int32          `json:"failed_attempts"`
+	IsVersionPinned bool           `json:"is_version_pinned"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
 }
 
 type User struct {
@@ -214,23 +264,30 @@ type UsersOld struct {
 }
 
 type Workspace struct {
-	ID        uuid.UUID `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	OwnerID   uuid.UUID `json:"owner_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID                      uuid.UUID     `json:"id"`
+	Slug                    string        `json:"slug"`
+	Name                    string        `json:"name"`
+	OwnerID                 uuid.UUID     `json:"owner_id"`
+	CreatedAt               time.Time     `json:"created_at"`
+	MaxFileVersions         sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds sql.NullInt64 `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime  `json:"retention_updated_at"`
 }
 
 type WorkspaceFile struct {
-	ID          uuid.UUID      `json:"id"`
-	WorkspaceID uuid.UUID      `json:"workspace_id"`
-	UploadedBy  uuid.UUID      `json:"uploaded_by"`
-	FileName    string         `json:"file_name"`
-	FileType    sql.NullString `json:"file_type"`
-	Size        int64          `json:"size"`
-	Md5Checksum sql.NullString `json:"md5_checksum"`
-	Path        string         `json:"path"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID                      uuid.UUID      `json:"id"`
+	WorkspaceID             uuid.UUID      `json:"workspace_id"`
+	UploadedBy              uuid.UUID      `json:"uploaded_by"`
+	FileName                string         `json:"file_name"`
+	FileType                sql.NullString `json:"file_type"`
+	Size                    int64          `json:"size"`
+	Md5Checksum             sql.NullString `json:"md5_checksum"`
+	Path                    string         `json:"path"`
+	CreatedAt               time.Time      `json:"created_at"`
+	VersionRetentionSeconds sql.NullInt64  `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID  `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime   `json:"retention_updated_at"`
 }
 
 type WorkspaceInvite struct {
@@ -243,8 +300,27 @@ type WorkspaceInvite struct {
 }
 
 type WorkspaceMember struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Role        string    `json:"role"`
-	JoinedAt    time.Time `json:"joined_at"`
+	WorkspaceID             uuid.UUID    `json:"workspace_id"`
+	UserID                  uuid.UUID    `json:"user_id"`
+	Role                    string       `json:"role"`
+	JoinedAt                time.Time    `json:"joined_at"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
+}
+
+type WorkspaceShare struct {
+	ID              uuid.UUID      `json:"id"`
+	WorkspaceID     uuid.UUID      `json:"workspace_id"`
+	WorkspaceFileID uuid.UUID      `json:"workspace_file_id"`
+	CreatedBy       uuid.NullUUID  `json:"created_by"`
+	RecipientUserID uuid.NullUUID  `json:"recipient_user_id"`
+	SharingToken    string         `json:"sharing_token"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	FailedAttempts  int32          `json:"failed_attempts"`
+	ReceivedSeenAt  sql.NullTime   `json:"received_seen_at"`
+	RevokedAt       sql.NullTime   `json:"revoked_at"`
+	RevokedBy       uuid.NullUUID  `json:"revoked_by"`
+	IsVersionPinned bool           `json:"is_version_pinned"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+	CreatedAt       time.Time      `json:"created_at"`
 }

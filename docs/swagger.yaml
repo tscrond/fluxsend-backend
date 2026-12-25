@@ -340,6 +340,16 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-api_WorkspaceMemberSharePermissionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/api.WorkspaceMemberSharePermissionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-api_WorkspaceQuotaResponseData:
     properties:
       msg:
@@ -410,6 +420,18 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-array_service_WorkspaceShareResult:
+    properties:
+      msg:
+        type: string
+      response:
+        items:
+          $ref: '#/definitions/service.WorkspaceShareResult'
+        type: array
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-service_FileVersionPage:
     properties:
       msg:
@@ -440,6 +462,16 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-service_PersonalFileRetentionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.PersonalFileRetentionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-service_QuickShareResult:
     properties:
       msg:
@@ -460,6 +492,26 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-service_VersionOperationPage:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.VersionOperationPage'
+      status:
+        example: 200
+        type: integer
+    type: object
+  api.APIResponse-service_WorkspaceFileRetentionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.WorkspaceFileRetentionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-service_WorkspaceFilesTree:
     properties:
       msg:
@@ -476,6 +528,36 @@ definitions:
         type: string
       response:
         $ref: '#/definitions/service.WorkspaceFolderResult'
+      status:
+        example: 200
+        type: integer
+    type: object
+  api.APIResponse-service_WorkspaceRetentionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.WorkspaceRetentionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
+  api.APIResponse-service_WorkspaceShareInfo:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.WorkspaceShareInfo'
+      status:
+        example: 200
+        type: integer
+    type: object
+  api.APIResponse-service_WorkspaceShareResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.WorkspaceShareResult'
       status:
         example: 200
         type: integer
@@ -579,6 +661,13 @@ definitions:
         type: string
       source:
         type: string
+    type: object
+  api.FileRetentionUpdateRequest:
+    properties:
+      version_retention_seconds:
+        example: 3600
+        type: integer
+        x-nullable: true
     type: object
   api.FileVersionDeletedResponseData:
     properties:
@@ -768,6 +857,10 @@ definitions:
       password:
         example: share-secret
         type: string
+      version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
     required:
     - object
     type: object
@@ -805,6 +898,10 @@ definitions:
       send_email:
         example: true
         type: boolean
+      version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
     required:
     - duration
     - email
@@ -842,6 +939,19 @@ definitions:
     properties:
       count:
         type: integer
+    type: object
+  api.UpdateFileVersionCommentRequest:
+    properties:
+      comment:
+        example: Approved client copy
+        maxLength: 500
+        type: string
+      expected_current_version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
+    required:
+    - comment
     type: object
   api.UserBucketResponseData:
     properties:
@@ -922,6 +1032,9 @@ definitions:
           - workspaces:files:read
           - workspaces:files:write
           - workspaces:files:delete
+          - workspaces:shares:read
+          - workspaces:shares:write
+          - workspaces:shares:delete
           type: string
         type: array
     required:
@@ -1063,6 +1176,36 @@ definitions:
       user_id:
         type: string
     type: object
+  api.WorkspaceMemberSharePermissionRequest:
+    properties:
+      share_permission_override:
+        example: false
+        type: boolean
+        x-nullable: true
+      user_id:
+        example: 0f8fad5b-d9cb-469f-a165-70867728950e
+        format: uuid
+        type: string
+      workspace_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
+    required:
+    - user_id
+    - workspace_id
+    type: object
+  api.WorkspaceMemberSharePermissionResult:
+    properties:
+      can_share:
+        type: boolean
+      share_permission_override:
+        type: boolean
+        x-nullable: true
+      user_id:
+        type: string
+      workspace_id:
+        type: string
+    type: object
   api.WorkspaceQuotaResponseData:
     properties:
       api_key_count:
@@ -1113,6 +1256,36 @@ definitions:
       status:
         example: 200
         type: integer
+    type: object
+  api.WorkspaceRetentionUpdateRequest:
+    properties:
+      max_file_versions:
+        example: 25
+        type: integer
+        x-nullable: true
+      version_retention_seconds:
+        example: 604800
+        type: integer
+        x-nullable: true
+    type: object
+  api.WorkspaceShareCreateRequest:
+    properties:
+      duration:
+        example: 24h
+        type: string
+      email:
+        example: colleague@example.com
+        format: email
+        type: string
+      password:
+        example: share-secret
+        type: string
+      version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
+    required:
+    - duration
     type: object
   mappings.BucketData:
     properties:
@@ -1258,10 +1431,36 @@ definitions:
       path:
         type: string
     type: object
+  service.PersonalFileRetentionResult:
+    properties:
+      file_id:
+        type: integer
+      next_evaluation:
+        type: string
+      plan_version_retention_seconds:
+        type: integer
+      updated_at:
+        type: string
+        x-nullable: true
+      updated_by:
+        type: string
+        x-nullable: true
+      version_retention_seconds:
+        type: integer
+      version_retention_seconds_override:
+        type: integer
+        x-nullable: true
+      version_retention_seconds_source:
+        type: string
+    type: object
   service.QuickShareResult:
     properties:
       expires_at:
         type: string
+      pinned_version_id:
+        type: string
+      pinned_version_number:
+        type: integer
       sharing_link:
         type: string
       sharing_token:
@@ -1284,6 +1483,10 @@ definitions:
         type: string
       file:
         type: string
+      pinned_version_id:
+        type: string
+      pinned_version_number:
+        type: integer
       shared_by:
         type: string
       shared_for:
@@ -1339,6 +1542,49 @@ definitions:
       workspace_slug:
         type: string
     type: object
+  service.VersionOperationPage:
+    properties:
+      next_cursor:
+        type: string
+      operations:
+        items:
+          $ref: '#/definitions/service.VersionOperationRow'
+        type: array
+    type: object
+  service.VersionOperationRow:
+    properties:
+      action:
+        type: string
+      actor_display:
+        type: string
+      actor_id:
+        type: string
+      actor_kind:
+        type: string
+      correlation_id:
+        type: string
+      created_at:
+        type: string
+      detail:
+        additionalProperties: {}
+        type: object
+      id:
+        type: string
+      outcome:
+        type: string
+      reason:
+        type: string
+      result_version_id:
+        type: string
+      result_version_number:
+        type: integer
+      source:
+        type: string
+      source_version_id:
+        type: string
+      source_version_number:
+        type: integer
+    type: object
   service.WorkspaceFileResult:
     properties:
       created_at:
@@ -1359,6 +1605,32 @@ definitions:
         type: string
       workspace_id:
         type: string
+    type: object
+  service.WorkspaceFileRetentionResult:
+    properties:
+      file_id:
+        type: string
+      next_evaluation:
+        type: string
+      plan_version_retention_seconds:
+        type: integer
+      updated_at:
+        type: string
+        x-nullable: true
+      updated_by:
+        type: string
+        x-nullable: true
+      version_retention_seconds:
+        type: integer
+      version_retention_seconds_override:
+        type: integer
+        x-nullable: true
+      version_retention_seconds_source:
+        type: string
+      workspace_id:
+        type: string
+      workspace_version_retention_seconds:
+        type: integer
     type: object
   service.WorkspaceFileTreeEntry:
     properties:
@@ -1433,12 +1705,17 @@ definitions:
     type: object
   service.WorkspaceMemberResult:
     properties:
+      can_share:
+        type: boolean
       email:
         type: string
       joined_at:
         type: string
       role:
         type: string
+      share_permission_override:
+        type: boolean
+        x-nullable: true
       user_id:
         type: string
     type: object
@@ -1453,6 +1730,98 @@ definitions:
       role:
         type: string
       slug:
+        type: string
+      workspace_id:
+        type: string
+    type: object
+  service.WorkspaceRetentionResult:
+    properties:
+      max_file_versions:
+        type: integer
+        x-nullable: true
+      max_file_versions_override:
+        type: integer
+        x-nullable: true
+      max_file_versions_override_eligible:
+        type: boolean
+      max_file_versions_source:
+        type: string
+      next_evaluation:
+        type: string
+      plan_max_file_versions:
+        type: integer
+        x-nullable: true
+      plan_version_retention_seconds:
+        type: integer
+      updated_at:
+        type: string
+        x-nullable: true
+      updated_by:
+        type: string
+        x-nullable: true
+      version_retention_seconds:
+        type: integer
+      version_retention_seconds_override:
+        type: integer
+        x-nullable: true
+      version_retention_seconds_override_eligible:
+        type: boolean
+      version_retention_seconds_source:
+        type: string
+      workspace_id:
+        type: string
+    type: object
+  service.WorkspaceShareInfo:
+    properties:
+      expires_at:
+        type: string
+      file_name:
+        type: string
+      password_protected:
+        type: boolean
+      pinned_version_number:
+        type: integer
+        x-nullable: true
+      target:
+        type: string
+    type: object
+  service.WorkspaceShareResult:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      created_by_email:
+        type: string
+      expires_at:
+        type: string
+      file_id:
+        type: string
+      file_name:
+        type: string
+      id:
+        type: string
+      password_protected:
+        type: boolean
+      path:
+        type: string
+      pinned_version_id:
+        type: string
+      pinned_version_number:
+        type: integer
+        x-nullable: true
+      received:
+        type: boolean
+      recipient_email:
+        type: string
+      revoked_at:
+        type: string
+        x-nullable: true
+      sharing_link:
+        type: string
+      sharing_token:
+        type: string
+      target:
         type: string
       workspace_id:
         type: string
@@ -1867,6 +2236,130 @@ paths:
       summary: Edit file note
       tags:
       - Files
+  /api/files/{file_id}/retention:
+    get:
+      description: Returns the file override, effective age duration and source, and
+        audit metadata for the personal-file owner.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_PersonalFileRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get personal file version retention
+      tags:
+      - Files
+    patch:
+      description: Sets an explicit 3600–31536000 second override or clears it to
+        inherit the plan. Changes are evaluated by a later retention run and never
+        delete versions immediately.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: File retention override update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.FileRetentionUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_PersonalFileRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update personal file version retention
+      tags:
+      - Files
+  /api/files/{file_id}/version-operations:
+    get:
+      description: Returns newest-first version operation history with an opaque pagination
+        cursor. Cleanup uses the file's current effective age policy; version-count
+        limits never purge history, and actor snapshots remain until the event is
+        removed.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Maximum operations to return (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Opaque cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_VersionOperationPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List personal file version operations
+      tags:
+      - Files
   /api/files/{file_id}/versions:
     get:
       description: Returns immutable versions of a personal file, newest first.
@@ -1984,6 +2477,57 @@ paths:
           schema:
             $ref: '#/definitions/api.ErrorResponse'
       summary: Get personal file version
+      tags:
+      - Files
+    patch:
+      description: Sets or clears a comment without changing the version's content,
+        number, or current marker. The comment is limited to 500 Unicode characters
+        and cannot contain control characters.
+      parameters:
+      - description: Personal file ID
+        in: path
+        name: file_id
+        required: true
+        type: integer
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: Comment update; an empty string clears the comment
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.UpdateFileVersionCommentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update personal file version comment
       tags:
       - Files
   /api/files/{file_id}/versions/{version_id}/download:
@@ -2851,6 +3395,432 @@ paths:
       summary: Get user statistics
       tags:
       - User
+  /api/workspace-d/{token}:
+    get:
+      description: Resolves a public workspace share and redirects or proxies the
+        selected version.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      responses:
+        "302":
+          description: Redirect to the signed URL
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Download public workspace share
+      tags:
+      - Workspace Sharing
+  /api/workspace-d/private/{token}:
+    get:
+      description: Resolves a targeted workspace share for its authenticated recipient
+        and redirects or proxies the selected version.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      responses:
+        "302":
+          description: Redirect to the signed URL
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Download targeted workspace share
+      tags:
+      - Workspace Sharing
+  /api/workspace-shares/info/{token}:
+    get:
+      description: Returns metadata for a public workspace share. Targeted shares
+        are never visible through this route.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceShareInfo'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get public workspace share info
+      tags:
+      - Workspace Sharing
+  /api/workspace-shares/resolve/{token}:
+    post:
+      consumes:
+      - application/json
+      description: Resolves a public workspace share token, checking expiry, password,
+        and failed-attempt state.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      - description: Optional password payload
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/api.SharePasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-api_ShareResolveResponseData'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Resolve public workspace share
+      tags:
+      - Workspace Sharing
+  /api/workspace-shares/targeted/info/{token}:
+    get:
+      description: Returns metadata only when the authenticated user is the share
+        recipient.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceShareInfo'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get targeted workspace share info
+      tags:
+      - Workspace Sharing
+  /api/workspace-shares/targeted/resolve/{token}:
+    post:
+      consumes:
+      - application/json
+      description: Resolves a targeted workspace share only for the authenticated
+        recipient.
+      parameters:
+      - description: Workspace share token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: inline or download
+        in: query
+        name: mode
+        type: string
+      - description: Optional password payload
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/api.SharePasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-api_ShareResolveResponseData'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Resolve targeted workspace share
+      tags:
+      - Workspace Sharing
+  /api/workspaces/{workspace_id}/files/{file_id}/retention:
+    get:
+      description: Returns the file override, effective age duration and source, and
+        audit metadata for workspace owners and admins.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceFileRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get workspace file version retention
+      tags:
+      - Workspace Files
+    patch:
+      description: Sets an explicit 3600–31536000 second override or clears it to
+        inherit the workspace or plan policy. Only workspace owners and admins may
+        update it, and changes never delete versions immediately.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: File retention override update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.FileRetentionUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceFileRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update workspace file version retention
+      tags:
+      - Workspace Files
+  /api/workspaces/{workspace_id}/files/{file_id}/shares:
+    post:
+      consumes:
+      - application/json
+      description: Creates a current-version or pinned workspace file share and charges
+        it to the workspace owner's daily share quota.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Workspace share request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.WorkspaceShareCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceShareResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Create workspace share
+      tags:
+      - Workspace Sharing
+  /api/workspaces/{workspace_id}/files/{file_id}/version-operations:
+    get:
+      description: Returns newest-first version operation history with an opaque pagination
+        cursor. Cleanup uses the workspace file's current effective age policy; version-count
+        limits never purge history, and actor snapshots remain until the event is
+        removed.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Maximum operations to return (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Opaque cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_VersionOperationPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List workspace file version operations
+      tags:
+      - Workspace Files
   /api/workspaces/{workspace_id}/files/{file_id}/versions:
     get:
       description: Returns immutable versions of a workspace file, newest first.
@@ -2983,6 +3953,62 @@ paths:
           schema:
             $ref: '#/definitions/api.ErrorResponse'
       summary: Get workspace file version
+      tags:
+      - Workspace Files
+    patch:
+      description: Sets or clears a comment without changing the version's content,
+        number, or current marker. The comment is limited to 500 Unicode characters
+        and cannot contain control characters.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace file ID
+        in: path
+        name: file_id
+        required: true
+        type: string
+      - description: Version ID
+        in: path
+        name: version_id
+        required: true
+        type: string
+      - description: Comment update; an empty string clears the comment
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.UpdateFileVersionCommentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_FileVersionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update workspace file version comment
       tags:
       - Workspace Files
   /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download:
@@ -3637,6 +4663,149 @@ paths:
       summary: Get workspace quota
       tags:
       - Workspaces
+  /api/workspaces/{workspace_id}/retention:
+    get:
+      description: Returns the effective version count and age limits with the source
+        of each value for workspace owners and admins. The count includes the current
+        version; the age boundary is inclusive.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get workspace version retention
+      tags:
+      - Workspaces
+    patch:
+      description: Sets or clears workspace overrides. Omitted fields preserve their
+        current override; JSON null inherits the plan value. Age overrides must be
+        3600–31536000 seconds and cannot exceed the plan bound. Changes never delete
+        versions immediately.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Retention override update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.WorkspaceRetentionUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update workspace version retention
+      tags:
+      - Workspaces
+  /api/workspaces/{workspace_id}/shares:
+    get:
+      description: Lists active shares for a workspace when the caller has create/revoke
+        share capability.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-array_service_WorkspaceShareResult'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List workspace shares
+      tags:
+      - Workspace Sharing
+  /api/workspaces/{workspace_id}/shares/{share_id}/revoke:
+    post:
+      description: Revokes a workspace share when the caller has create/revoke share
+        capability in that workspace.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Workspace share ID
+        in: path
+        name: share_id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceShareResult'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Revoke workspace share
+      tags:
+      - Workspace Sharing
   /api/workspaces/create:
     post:
       consumes:
@@ -4018,6 +5187,45 @@ paths:
           schema:
             $ref: '#/definitions/api.ErrorResponse'
       summary: Change member role
+      tags:
+      - Workspaces
+  /api/workspaces/members/share-permission:
+    patch:
+      consumes:
+      - application/json
+      description: Sets an explicit share capability override for a non-owner, or
+        clears it by sending null. The owner is always allowed and cannot be overridden.
+      parameters:
+      - description: Member share permission change request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.WorkspaceMemberSharePermissionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-api_WorkspaceMemberSharePermissionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Change member share permission
       tags:
       - Workspaces
   /api/workspaces/rename:

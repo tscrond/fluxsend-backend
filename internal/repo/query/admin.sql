@@ -42,7 +42,9 @@ INSERT INTO plans (
     max_users_workspace,
     max_workspace_folders,
     max_private_api_keys,
-    max_workspace_api_keys
+    max_workspace_api_keys,
+    max_file_versions,
+    version_retention_seconds
 )
 VALUES (
     $1,
@@ -57,11 +59,13 @@ VALUES (
     $10,
     $11,
     $12,
-    $13
+    $13,
+    $14,
+    $15
 )
 RETURNING *;
 
--- name: UpdatePlanAdmin :exec
+-- name: UpdatePlanAdmin :one
 UPDATE plans
 SET
     name = $1,
@@ -76,8 +80,19 @@ SET
     max_users_workspace = $10,
     max_workspace_folders = $11,
     max_private_api_keys = $12,
-    max_workspace_api_keys = $13
-WHERE id = $14;
+    max_workspace_api_keys = $13,
+    max_file_versions = CASE
+        WHEN sqlc.arg(set_max_file_versions)::BOOLEAN
+            THEN sqlc.narg(max_file_versions)
+        ELSE max_file_versions
+    END,
+    version_retention_seconds = CASE
+        WHEN sqlc.arg(set_version_retention_seconds)::BOOLEAN
+            THEN sqlc.narg(version_retention_seconds)
+        ELSE version_retention_seconds
+    END
+WHERE id = $14
+RETURNING *;
 
 -- name: ListPlansAdmin :many
 SELECT *

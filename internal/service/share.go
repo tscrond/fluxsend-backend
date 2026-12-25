@@ -25,20 +25,24 @@ import (
 
 // ShareResult describes one share entry created by ShareWith.
 type ShareResult struct {
-	File         string    `json:"file"`
-	SharedFor    string    `json:"shared_for"`
-	SharedBy     string    `json:"shared_by"`
-	Checksum     string    `json:"checksum"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	SharingToken string    `json:"sharing_token"`
-	SharingLink  string    `json:"sharing_link"`
+	File                string    `json:"file"`
+	SharedFor           string    `json:"shared_for"`
+	SharedBy            string    `json:"shared_by"`
+	Checksum            string    `json:"checksum"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	SharingToken        string    `json:"sharing_token"`
+	SharingLink         string    `json:"sharing_link"`
+	PinnedVersionID     string    `json:"pinned_version_id,omitempty"`
+	PinnedVersionNumber int32     `json:"pinned_version_number,omitempty"`
 }
 
 // QuickShareResult describes the public share link created by QuickShare.
 type QuickShareResult struct {
-	SharingToken string    `json:"sharing_token"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	SharingLink  string    `json:"sharing_link"`
+	SharingToken        string    `json:"sharing_token"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	SharingLink         string    `json:"sharing_link"`
+	PinnedVersionID     string    `json:"pinned_version_id,omitempty"`
+	PinnedVersionNumber int32     `json:"pinned_version_number,omitempty"`
 }
 
 // SharedFileInfo is a file shared with or by a user, flattened for API responses.
@@ -75,8 +79,8 @@ type DownloadResult struct {
 
 // ShareService encapsulates all business logic for file sharing and downloads.
 type ShareService interface {
-	ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool) (shares []ShareResult, notificationStatus string, err error)
-	QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string) (*QuickShareResult, error)
+	ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool, pinnedVersionID *uuid.UUID) (shares []ShareResult, notificationStatus string, err error)
+	QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string, pinnedVersionID *uuid.UUID) (*QuickShareResult, error)
 	GetSharedForUser(ctx context.Context, email string) ([]SharedFileInfo, error)
 	GetSharedByUser(ctx context.Context, email string) ([]SharedFileInfo, error)
 	CountUnseen(ctx context.Context, email string) (int64, error)
@@ -124,7 +128,10 @@ func NewShareService(
 	}
 }
 
-func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool) ([]ShareResult, string, error) {
+func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool, pinnedVersionID *uuid.UUID) ([]ShareResult, string, error) {
+	if pinnedVersionID != nil && len(objects) != 1 {
+		return nil, "", ErrPinnedShareRequiresSingleFile
+	}
 	expiryDuration, err := pkg.CustomParseDuration(duration)
 	if err != nil {
 		return nil, "", fmt.Errorf("invalid duration %q: %w", duration, err)
@@ -185,6 +192,21 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 			continue
 		}
 
+		var pinnedVersion *sqlc.FileVersion
+		if pinnedVersionID != nil {
+			version, versionErr := txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+				PersonalFileID: sql.NullInt32{Valid: true, Int32: fileData.ID},
+				ID:             *pinnedVersionID,
+			})
+			if versionErr != nil {
+				if errors.Is(versionErr, sql.ErrNoRows) {
+					return nil, "", ErrFileVersionNotFound
+				}
+				return nil, "", fmt.Errorf("getting pinned file version: %w", versionErr)
+			}
+			pinnedVersion = &version
+		}
+
 		token, err := pkg.RandToken(32)
 		if err != nil {
 			logger.FromContext(ctx).Errorw("error generating share token", "object", objectName, "error", err)
@@ -192,7 +214,26 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 		}
 
 		var share sqlc.Share
-		if hashedPassword != "" {
+		if pinnedVersionID != nil && hashedPassword != "" {
+			share, err = txq.InsertPinnedShareWithPassword(ctx, sqlc.InsertPinnedShareWithPasswordParams{
+				SharedBy:        sql.NullString{Valid: true, String: sharedByEmail},
+				SharedFor:       sql.NullString{Valid: true, String: forUser},
+				FileID:          sql.NullInt32{Valid: true, Int32: fileData.ID},
+				ExpiresAt:       expiresAt,
+				SharingToken:    token,
+				PasswordHash:    sql.NullString{Valid: true, String: hashedPassword},
+				PinnedVersionID: uuid.NullUUID{UUID: *pinnedVersionID, Valid: true},
+			})
+		} else if pinnedVersionID != nil {
+			share, err = txq.InsertPinnedShare(ctx, sqlc.InsertPinnedShareParams{
+				SharedBy:        sql.NullString{Valid: true, String: sharedByEmail},
+				SharedFor:       sql.NullString{Valid: true, String: forUser},
+				FileID:          sql.NullInt32{Valid: true, Int32: fileData.ID},
+				ExpiresAt:       expiresAt,
+				SharingToken:    token,
+				PinnedVersionID: uuid.NullUUID{UUID: *pinnedVersionID, Valid: true},
+			})
+		} else if hashedPassword != "" {
 			share, err = txq.InsertShareWithPassword(ctx, sqlc.InsertShareWithPasswordParams{
 				SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 				SharedFor:    sql.NullString{Valid: true, String: forUser},
@@ -215,7 +256,7 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 		}
 
 		link := fmt.Sprintf("%s/share/%s", s.shareBaseURL(), share.SharingToken)
-		results = append(results, ShareResult{
+		result := ShareResult{
 			File:         objectName,
 			SharedFor:    share.SharedFor.String,
 			SharedBy:     share.SharedBy.String,
@@ -223,7 +264,15 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 			ExpiresAt:    share.ExpiresAt,
 			SharingToken: share.SharingToken,
 			SharingLink:  link,
-		})
+		}
+		if pinnedVersion != nil {
+			result.PinnedVersionID = pinnedVersion.ID.String()
+			result.PinnedVersionNumber = pinnedVersion.VersionNumber
+			if pinnedVersion.Checksum.String != "" {
+				result.Checksum = pinnedVersion.Checksum.String
+			}
+		}
+		results = append(results, result)
 		filesForMail = append(filesForMail, mailtypes.FileInfo{
 			FileName:    objectName,
 			DownloadURL: fmt.Sprintf("%s/share/%s", s.shareBaseURL(), share.SharingToken),
@@ -247,7 +296,7 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 	return results, "sent", nil
 }
 
-func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string) (*QuickShareResult, error) {
+func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string, pinnedVersionID *uuid.UUID) (*QuickShareResult, error) {
 	if duration == "" {
 		duration = "24h"
 	}
@@ -262,6 +311,21 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	var pinnedVersion *sqlc.FileVersion
+	if pinnedVersionID != nil {
+		version, versionErr := s.queries.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+			PersonalFileID: sql.NullInt32{Valid: true, Int32: fileData.ID},
+			ID:             *pinnedVersionID,
+		})
+		if versionErr != nil {
+			if errors.Is(versionErr, sql.ErrNoRows) {
+				return nil, ErrFileVersionNotFound
+			}
+			return nil, fmt.Errorf("getting pinned file version: %w", versionErr)
+		}
+		pinnedVersion = &version
 	}
 
 	token, err := pkg.RandToken(32)
@@ -311,7 +375,30 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 	}
 
 	var share sqlc.Share
-	if hashedPassword != "" {
+	if pinnedVersionID != nil && hashedPassword != "" {
+		share, err = txq.InsertPinnedPublicSharePasswordProtected(ctx, sqlc.InsertPinnedPublicSharePasswordProtectedParams{
+			SharedBy:        sql.NullString{Valid: true, String: sharedByEmail},
+			FileID:          sql.NullInt32{Valid: true, Int32: fileData.ID},
+			ExpiresAt:       expiresAt,
+			SharingToken:    token,
+			PasswordHash:    sql.NullString{Valid: true, String: hashedPassword},
+			PinnedVersionID: uuid.NullUUID{UUID: *pinnedVersionID, Valid: true},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("inserting password-protected pinned public share: %w", err)
+		}
+	} else if pinnedVersionID != nil {
+		share, err = txq.InsertPinnedPublicShare(ctx, sqlc.InsertPinnedPublicShareParams{
+			SharedBy:        sql.NullString{Valid: true, String: sharedByEmail},
+			FileID:          sql.NullInt32{Valid: true, Int32: fileData.ID},
+			ExpiresAt:       expiresAt,
+			SharingToken:    token,
+			PinnedVersionID: uuid.NullUUID{UUID: *pinnedVersionID, Valid: true},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("inserting pinned public share: %w", err)
+		}
+	} else if hashedPassword != "" {
 		share, err = txq.InsertPublicSharePasswordProtected(ctx, sqlc.InsertPublicSharePasswordProtectedParams{
 			SharedBy:     sql.NullString{Valid: true, String: sharedByEmail},
 			FileID:       sql.NullInt32{Valid: true, Int32: fileData.ID},
@@ -338,11 +425,16 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 	}
 	committed = true
 
-	return &QuickShareResult{
+	result := &QuickShareResult{
 		SharingToken: share.SharingToken,
 		ExpiresAt:    share.ExpiresAt,
 		SharingLink:  fmt.Sprintf("%s/share/%s", s.shareBaseURL(), share.SharingToken),
-	}, nil
+	}
+	if pinnedVersion != nil {
+		result.PinnedVersionID = pinnedVersion.ID.String()
+		result.PinnedVersionNumber = pinnedVersion.VersionNumber
+	}
+	return result, nil
 }
 
 func (s *shareService) GetSharedForUser(ctx context.Context, email string) ([]SharedFileInfo, error) {
@@ -362,7 +454,7 @@ func (s *shareService) GetSharedForUser(ctx context.Context, email string) ([]Sh
 			SharedFor:         r.SharedFor.String,
 			SharingToken:      r.SharingToken,
 			ExpiresAt:         r.ExpiresAt,
-			Size:              r.Size.Int64,
+			Size:              r.Size,
 			Seen:              r.ReceivedSeenAt.Valid,
 			PasswordProtected: r.PasswordHash.Valid && r.PasswordHash.String != "",
 		})
@@ -387,7 +479,7 @@ func (s *shareService) GetSharedByUser(ctx context.Context, email string) ([]Sha
 			SharedFor:    r.SharedFor.String,
 			SharingToken: r.SharingToken,
 			ExpiresAt:    r.ExpiresAt,
-			Size:         r.Size.Int64,
+			Size:         r.Size,
 		})
 	}
 	return result, nil
@@ -533,14 +625,18 @@ func (s *shareService) ResolvePersonalDownload(ctx context.Context, ownerID uuid
 
 // buildDownloadURL generates either a CloudFront signed URL or a storage presigned URL.
 func (s *shareService) buildDownloadURL(ctx context.Context, bucket, object, filename, mode string, expiresAt time.Time) (string, error) {
-	if s.cloudFrontSigner != nil {
-		return s.cloudFrontSigner.SignURL(bucket, object, expiresAt)
+	return buildShareDownloadURL(ctx, s.storage, s.cloudFrontSigner, bucket, object, filename, mode, expiresAt)
+}
+
+func buildShareDownloadURL(ctx context.Context, storage storagetypes.ObjectStorage, cloudFrontSigner *cdn.CloudFrontURLSigner, bucket, object, filename, mode string, expiresAt time.Time) (string, error) {
+	if cloudFrontSigner != nil {
+		return cloudFrontSigner.SignURL(bucket, object, expiresAt)
 	}
 	var contentDisposition string
 	if mode == "download" {
 		contentDisposition = buildContentDisposition(filename)
 	}
-	return s.storage.GenerateSignedURL(ctx, bucket, object, expiresAt, contentDisposition)
+	return storage.GenerateSignedURL(ctx, bucket, object, expiresAt, contentDisposition)
 }
 
 func (s *shareService) sendSharingNotification(sharedByEmail, emailTo, expiryDate string, files []mailtypes.FileInfo) error {

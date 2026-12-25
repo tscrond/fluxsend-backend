@@ -108,10 +108,11 @@ func TestAuthMiddleware_DoesNotCreateBucket(t *testing.T) {
 			"max_file_size_bytes", "max_total_storage_bytes", "max_files", "max_files_sent_per_day",
 			"max_shares_per_day", "max_user_workspaces", "max_files_workspace",
 			"max_total_storage_bytes_workspace", "max_users_workspace", "max_workspace_folders",
-			"max_private_api_keys", "max_workspace_api_keys",
+			"max_private_api_keys", "max_workspace_api_keys", "max_file_versions", "version_retention_seconds",
 		}).AddRow(
 			userID, "test@example.com", sql.NullString{}, now, planID, "unlimited",
 			int64(0), int64(0), int32(0), int32(0), int32(0), int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), int64(0),
+			int64(50), int64(604800),
 		))
 	mock.ExpectQuery("SELECT id, user_id, provider, provider_user_id, email, email_verified, name, avatar_url, created_at FROM identities").
 		WithArgs(userID).

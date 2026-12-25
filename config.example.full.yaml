@@ -22,6 +22,18 @@ api:
   # Leave empty when clients connect directly to the backend.
   trusted_proxy_cidrs: []
 
+  # Disabled by default. Live runs remove expired version metadata first,
+  # retain retryable object-release jobs, and report bytes only after storage
+  # confirms deletion. Policy values are managed through the plan, workspace,
+  # and file APIs in seconds (3600–31536000; default 604800); this worker only
+  # controls evaluation cadence.
+  version_retention:
+    enabled: false
+    interval: "6h"
+    batch_size: 25
+    max_bytes: 104857600
+    retry_delay: "1h"
+
   db:
     host: "localhost"
     user: "fluxsend"

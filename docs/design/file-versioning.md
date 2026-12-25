@@ -29,13 +29,13 @@ overwrites a previous version's object.
 | `created_by` | user who uploaded or restored the version |
 | `created_at` | version creation time |
 | `source_version_id` | nullable source for a restore |
-| `comment` | optional mutable metadata; changing it never creates a version |
+| `comment` | optional mutable metadata, up to 500 Unicode characters; changing it never creates a version |
 | `is_current` | whether this version is the logical file's current content |
 
 Exactly one of `personal_file_id` and `workspace_file_id` is non-null.
 Version numbers are unique within each logical file. Two partial unique
 indexes enforce at most one `is_current` version per personal or workspace
-file. Content columns are immutable after insert.
+file. Content columns are immutable after insert; only `comment` is mutable.
 
 The logical `files` row remains the personal-file identity. The logical
 `workspace_files` row remains the workspace identity and continues to hold
@@ -129,6 +129,7 @@ For workspace files:
 | --- | --- | --- | --- |
 | List/download history | yes | yes | yes |
 | Upload a new version | no | yes | yes |
+| Edit version comments | no | yes | yes |
 | Restore a version | no | own logical file | any |
 | Delete a non-current version | no | own logical file | any |
 
@@ -146,6 +147,7 @@ Core endpoints:
 
 - `GET /files/{file_id}/versions?limit=&cursor=`
 - `GET /files/{file_id}/versions/{version_id}`
+- `PATCH /files/{file_id}/versions/{version_id}`
 - `GET /files/{file_id}/versions/{version_id}/download?mode=`
 - `POST /files/{file_id}/versions/{version_id}/restore`
 - `DELETE /files/{file_id}/versions/{version_id}`
@@ -163,6 +165,15 @@ Restore accepts optional `expected_current_version_id`; stale expectations
 return conflict. Quota rejection uses `storage_quota_exceeded` and includes
 authorized usage, incoming size, remaining bytes, and the oldest eligible
 non-current candidate when one exists. No deletion is automatic.
+
+Comment updates accept `comment` and an optional `expected_current_version_id`.
+An empty string clears the comment. A stale expected current version returns
+conflict without changing anything. Comments reject Unicode control
+characters, and overlength or invalid comments use field-specific errors.
+Updating a comment never changes content, version number, current status,
+count, or storage usage. Private API keys need `private_files:write`; workspace
+API keys need `workspaces:files:write`. Workspace editors may edit comments on
+any version in the workspace, while viewers remain read-only.
 
 ## Migration and rollout
 

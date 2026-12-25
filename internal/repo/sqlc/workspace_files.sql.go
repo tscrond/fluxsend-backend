@@ -16,7 +16,7 @@ import (
 const createWorkspaceFile = `-- name: CreateWorkspaceFile :one
 INSERT INTO workspace_files (id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type CreateWorkspaceFileParams struct {
@@ -52,6 +52,9 @@ func (q *Queries) CreateWorkspaceFile(ctx context.Context, arg CreateWorkspaceFi
 		&i.Md5Checksum,
 		&i.Path,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -59,7 +62,7 @@ func (q *Queries) CreateWorkspaceFile(ctx context.Context, arg CreateWorkspaceFi
 const createWorkspaceFolder = `-- name: CreateWorkspaceFolder :one
 INSERT INTO workspace_files (id, workspace_id, uploaded_by, file_name, file_type, size, path)
 VALUES ($1, $2, $3, $4, 'inode/directory', 0, $5)
-RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type CreateWorkspaceFolderParams struct {
@@ -89,6 +92,9 @@ func (q *Queries) CreateWorkspaceFolder(ctx context.Context, arg CreateWorkspace
 		&i.Md5Checksum,
 		&i.Path,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -137,7 +143,7 @@ func (q *Queries) DeleteWorkspaceFilesByPathPrefix(ctx context.Context, arg Dele
 }
 
 const getWorkspaceFileById = `-- name: GetWorkspaceFileById :one
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 FROM workspace_files WHERE id = $1 AND workspace_id = $2
 `
 
@@ -159,6 +165,9 @@ func (q *Queries) GetWorkspaceFileById(ctx context.Context, arg GetWorkspaceFile
 		&i.Md5Checksum,
 		&i.Path,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -195,7 +204,7 @@ func (q *Queries) GetWorkspaceFileByName(ctx context.Context, arg GetWorkspaceFi
 }
 
 const getWorkspaceFiles = `-- name: GetWorkspaceFiles :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 FROM workspace_files WHERE workspace_id = $1
 `
 
@@ -218,6 +227,9 @@ func (q *Queries) GetWorkspaceFiles(ctx context.Context, workspaceID uuid.UUID) 
 			&i.Md5Checksum,
 			&i.Path,
 			&i.CreatedAt,
+			&i.VersionRetentionSeconds,
+			&i.RetentionUpdatedBy,
+			&i.RetentionUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -295,7 +307,7 @@ func (q *Queries) GetWorkspaceFilesAtPathWithUploaders(ctx context.Context, arg 
 }
 
 const getWorkspaceFilesByPath = `-- name: GetWorkspaceFilesByPath :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 FROM workspace_files WHERE workspace_id = $1 AND path = $2
 `
 
@@ -323,6 +335,9 @@ func (q *Queries) GetWorkspaceFilesByPath(ctx context.Context, arg GetWorkspaceF
 			&i.Md5Checksum,
 			&i.Path,
 			&i.CreatedAt,
+			&i.VersionRetentionSeconds,
+			&i.RetentionUpdatedBy,
+			&i.RetentionUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -338,7 +353,7 @@ func (q *Queries) GetWorkspaceFilesByPath(ctx context.Context, arg GetWorkspaceF
 }
 
 const getWorkspaceFolderByPathAndName = `-- name: GetWorkspaceFolderByPathAndName :one
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 FROM workspace_files
 WHERE workspace_id = $1 AND path = $2 AND file_name = $3 AND file_type = 'inode/directory'
 `
@@ -362,6 +377,9 @@ func (q *Queries) GetWorkspaceFolderByPathAndName(ctx context.Context, arg GetWo
 		&i.Md5Checksum,
 		&i.Path,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -421,7 +439,7 @@ func (q *Queries) GetWorkspaceFoldersAtPathWithCreators(ctx context.Context, arg
 }
 
 const getWorkspaceFoldersByPath = `-- name: GetWorkspaceFoldersByPath :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 FROM workspace_files
 WHERE workspace_id = $1 AND path = $2 AND file_type = 'inode/directory'
 `
@@ -450,6 +468,9 @@ func (q *Queries) GetWorkspaceFoldersByPath(ctx context.Context, arg GetWorkspac
 			&i.Md5Checksum,
 			&i.Path,
 			&i.CreatedAt,
+			&i.VersionRetentionSeconds,
+			&i.RetentionUpdatedBy,
+			&i.RetentionUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -465,7 +486,7 @@ func (q *Queries) GetWorkspaceFoldersByPath(ctx context.Context, arg GetWorkspac
 }
 
 const lockWorkspaceFileByName = `-- name: LockWorkspaceFileByName :one
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at FROM workspace_files
+SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM workspace_files
 WHERE workspace_id = $1 AND path = $2 AND file_name = $3
 FOR UPDATE
 `
@@ -489,6 +510,9 @@ func (q *Queries) LockWorkspaceFileByName(ctx context.Context, arg LockWorkspace
 		&i.Md5Checksum,
 		&i.Path,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }

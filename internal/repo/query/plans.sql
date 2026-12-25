@@ -17,7 +17,9 @@ SELECT
     p.max_users_workspace,
 	p.max_workspace_folders,
 	p.max_private_api_keys,
-	p.max_workspace_api_keys
+	p.max_workspace_api_keys,
+	p.max_file_versions,
+	p.version_retention_seconds
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1;
@@ -134,6 +136,21 @@ FROM users u
 JOIN plans p ON p.id = u.plan_id
 WHERE u.id = $1;
 
+-- name: CheckWorkspaceShareQuotaIncoming :one
+SELECT
+    (
+        (
+            SELECT COUNT(*)
+            FROM workspace_shares ws
+            JOIN workspaces w ON w.id = ws.workspace_id
+            WHERE w.owner_id = $1
+              AND ws.created_at >= NOW() - INTERVAL '1 day'
+        ) + sqlc.arg(requested)::BIGINT
+    ) > p.max_shares_per_day AS shares_exceeded
+FROM users u
+JOIN plans p ON p.id = u.plan_id
+WHERE u.id = $1;
+
 -- name: GetUserStats :one
 WITH file_usage AS (
     SELECT
@@ -219,6 +236,9 @@ ORDER BY day;
 
 -- name: GetPlanByID :one
 SELECT * FROM plans WHERE id = $1;
+
+-- name: LockPlanForShare :one
+SELECT * FROM plans WHERE id = $1 FOR SHARE;
 
 -- name: GetUserPlan :one
 SELECT p.*

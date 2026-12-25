@@ -24,10 +24,15 @@ type baseRuntime struct {
 	HTMLSanitizationPolicy *bluemonday.Policy
 	FileService            service.FileService
 	FileVersionService     service.FileVersionService
+	VersionOperations      service.VersionOperationHistoryService
 	ShareService           service.ShareService
 	UserService            service.UserService
 	WorkspaceService       service.WorkspaceService
 	WorkspaceFileService   service.WorkspaceFileService
+	WorkspaceShareService  service.WorkspaceShareService
+	WorkspaceRetention     service.WorkspaceRetentionService
+	FileRetention          service.FileRetentionService
+	VersionRetention       *service.VersionRetentionService
 	ApiKeyService          service.APIKeyService
 	PasswordAuthService    service.PasswordAuthService
 	AdminService           service.AdminService
@@ -123,12 +128,39 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 	}
 	emailSender = metrics.WrapEmailSender(baseConfig.Mail.Provider, emailSender)
 
-	fileSvc := service.NewFileService(log, repository.Queries(), bucketHandler, htmlSanitizationPolicy, repository)
-	fileVersionSvc := service.NewFileVersionServiceWithRepository(log, repository.Queries(), bucketHandler, repository)
+	operationRecorder := service.NewVersionOperationRecorder(repository.Queries())
+	fileSvc := service.NewFileServiceWithVersionOperations(log, repository.Queries(), bucketHandler, htmlSanitizationPolicy, repository, operationRecorder)
+	fileVersionSvc := service.NewFileVersionServiceWithVersionOperations(log, repository.Queries(), bucketHandler, repository, operationRecorder)
 	shareSvc := service.NewShareService(log, repository.Queries(), repository, bucketHandler, cloudFrontSigner, emailSender, baseConfig.BackendEndpoint, baseConfig.FrontendEndpoint, baseConfig.MailFrom)
 	userSvc := service.NewUserService(log, repository.Queries(), bucketHandler)
 	workspaceSvc := service.NewWorkspaceService(log, repository.Queries(), repository, bucketHandler)
-	workspaceFileSvc := service.NewWorkspaceFileServiceWithRepository(log, repository.Queries(), bucketHandler, repository)
+	workspaceFileSvc := service.NewWorkspaceFileServiceWithVersionOperations(log, repository.Queries(), bucketHandler, repository, operationRecorder)
+	workspaceShareSvc := service.NewWorkspaceShareService(
+		log,
+		repository.Queries(),
+		repository,
+		bucketHandler,
+		cloudFrontSigner,
+		baseConfig.BackendEndpoint,
+		baseConfig.FrontendEndpoint,
+		operationRecorder,
+	)
+	workspaceRetentionSvc := service.NewWorkspaceRetentionService(log, repository.Queries(), repository)
+	fileRetentionSvc := service.NewFileRetentionService(log, repository.Queries(), repository)
+	versionOperationsSvc := service.NewVersionOperationHistoryService(log, repository.Queries())
+	versionRetentionSvc := service.NewVersionRetentionService(
+		log,
+		repository.Queries(),
+		repository,
+		bucketHandler,
+		service.VersionRetentionOptions{
+			Interval:   baseConfig.VersionRetention.Interval,
+			BatchSize:  baseConfig.VersionRetention.BatchSize,
+			MaxBytes:   baseConfig.VersionRetention.MaxBytes,
+			RetryDelay: baseConfig.VersionRetention.RetryDelay,
+			Observer:   metrics,
+		},
+	)
 	apiKeySvc := service.NewAPIKeyService(log, repository)
 	passwordAuthSvc := service.NewPasswordAuthService(log, emailSender, repository.Queries(), repository, baseConfig.MailFrom)
 	adminSvc := service.NewAdminService(log, repository, bucketHandler)
@@ -143,10 +175,15 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 		HTMLSanitizationPolicy: htmlSanitizationPolicy,
 		FileService:            fileSvc,
 		FileVersionService:     fileVersionSvc,
+		VersionOperations:      versionOperationsSvc,
 		ShareService:           shareSvc,
 		UserService:            userSvc,
 		WorkspaceService:       workspaceSvc,
 		WorkspaceFileService:   workspaceFileSvc,
+		WorkspaceShareService:  workspaceShareSvc,
+		WorkspaceRetention:     workspaceRetentionSvc,
+		FileRetention:          fileRetentionSvc,
+		VersionRetention:       versionRetentionSvc,
 		ApiKeyService:          apiKeySvc,
 		PasswordAuthService:    passwordAuthSvc,
 		AdminService:           adminSvc,

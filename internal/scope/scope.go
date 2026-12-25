@@ -18,6 +18,9 @@ const (
 	WorkspacesFilesRead     Scope = "workspaces:files:read"
 	WorkspacesFilesWrite    Scope = "workspaces:files:write"
 	WorkspacesFilesDelete   Scope = "workspaces:files:delete"
+	WorkspacesSharesRead    Scope = "workspaces:shares:read"
+	WorkspacesSharesWrite   Scope = "workspaces:shares:write"
+	WorkspacesSharesDelete  Scope = "workspaces:shares:delete"
 )
 
 func (s Scope) String() string {
@@ -38,6 +41,9 @@ var allScopes = []Scope{
 	WorkspacesFilesRead,
 	WorkspacesFilesWrite,
 	WorkspacesFilesDelete,
+	WorkspacesSharesRead,
+	WorkspacesSharesWrite,
+	WorkspacesSharesDelete,
 }
 
 var privateScopes = []Scope{
@@ -57,6 +63,9 @@ var workspaceScopes = []Scope{
 	WorkspacesFilesRead,
 	WorkspacesFilesWrite,
 	WorkspacesFilesDelete,
+	WorkspacesSharesRead,
+	WorkspacesSharesWrite,
+	WorkspacesSharesDelete,
 }
 
 func All() []Scope {

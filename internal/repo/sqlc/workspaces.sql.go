@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,6 +150,24 @@ func (q *Queries) CheckWorkspacesPerUserQuota(ctx context.Context, ownerID uuid.
 	return workspaces_exceeded, err
 }
 
+const clearWorkspaceMemberSharePermissionForOwnerPromotion = `-- name: ClearWorkspaceMemberSharePermissionForOwnerPromotion :exec
+UPDATE workspace_members
+SET share_permission_override = NULL
+WHERE workspace_id = $1
+  AND user_id = $2
+  AND role <> 'owner'
+`
+
+type ClearWorkspaceMemberSharePermissionForOwnerPromotionParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) ClearWorkspaceMemberSharePermissionForOwnerPromotion(ctx context.Context, arg ClearWorkspaceMemberSharePermissionForOwnerPromotionParams) error {
+	_, err := q.db.ExecContext(ctx, clearWorkspaceMemberSharePermissionForOwnerPromotion, arg.WorkspaceID, arg.UserID)
+	return err
+}
+
 const countWorkspaceOwners = `-- name: CountWorkspaceOwners :one
 SELECT COUNT(*) FROM workspace_members
 WHERE workspace_id = $1 AND role = 'owner'
@@ -165,7 +184,7 @@ const createWorkspace = `-- name: CreateWorkspace :one
 INSERT INTO workspaces
 (slug, name, owner_id)
 VALUES ($1, $2, $3)
-RETURNING id, slug, name, owner_id, created_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type CreateWorkspaceParams struct {
@@ -183,6 +202,10 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.Name,
 		&i.OwnerID,
 		&i.CreatedAt,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -233,9 +256,16 @@ type CreateWorkspaceMemberParams struct {
 	Role        string    `json:"role"`
 }
 
-func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspaceMemberParams) (WorkspaceMember, error) {
+type CreateWorkspaceMemberRow struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Role        string    `json:"role"`
+	JoinedAt    time.Time `json:"joined_at"`
+}
+
+func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspaceMemberParams) (CreateWorkspaceMemberRow, error) {
 	row := q.db.QueryRowContext(ctx, createWorkspaceMember, arg.WorkspaceID, arg.UserID, arg.Role)
-	var i WorkspaceMember
+	var i CreateWorkspaceMemberRow
 	err := row.Scan(
 		&i.WorkspaceID,
 		&i.UserID,
@@ -248,7 +278,7 @@ func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspace
 const deleteWorkspace = `-- name: DeleteWorkspace :one
 DELETE FROM workspaces
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 func (q *Queries) DeleteWorkspace(ctx context.Context, id uuid.UUID) (Workspace, error) {
@@ -260,6 +290,10 @@ func (q *Queries) DeleteWorkspace(ctx context.Context, id uuid.UUID) (Workspace,
 		&i.Name,
 		&i.OwnerID,
 		&i.CreatedAt,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -418,9 +452,17 @@ SELECT id, slug, name, owner_id, created_at FROM workspaces
 WHERE id = $1
 `
 
-func (q *Queries) GetWorkspaceById(ctx context.Context, id uuid.UUID) (Workspace, error) {
+type GetWorkspaceByIdRow struct {
+	ID        uuid.UUID `json:"id"`
+	Slug      string    `json:"slug"`
+	Name      string    `json:"name"`
+	OwnerID   uuid.UUID `json:"owner_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (q *Queries) GetWorkspaceById(ctx context.Context, id uuid.UUID) (GetWorkspaceByIdRow, error) {
 	row := q.db.QueryRowContext(ctx, getWorkspaceById, id)
-	var i Workspace
+	var i GetWorkspaceByIdRow
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
@@ -432,7 +474,7 @@ func (q *Queries) GetWorkspaceById(ctx context.Context, id uuid.UUID) (Workspace
 }
 
 const getWorkspaceBySlug = `-- name: GetWorkspaceBySlug :one
-SELECT id, slug, name, owner_id, created_at FROM workspaces
+SELECT id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at FROM workspaces
 WHERE slug = $1
 `
 
@@ -445,6 +487,10 @@ func (q *Queries) GetWorkspaceBySlug(ctx context.Context, slug string) (Workspac
 		&i.Name,
 		&i.OwnerID,
 		&i.CreatedAt,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -504,7 +550,7 @@ func (q *Queries) GetWorkspaceInvites(ctx context.Context, workspaceID uuid.UUID
 }
 
 const getWorkspaceMember = `-- name: GetWorkspaceMember :one
-SELECT workspace_id, user_id, role, joined_at FROM workspace_members
+SELECT workspace_id, user_id, role, joined_at, share_permission_override FROM workspace_members
 WHERE workspace_id = $1 AND user_id = $2
 `
 
@@ -521,22 +567,24 @@ func (q *Queries) GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMember
 		&i.UserID,
 		&i.Role,
 		&i.JoinedAt,
+		&i.SharePermissionOverride,
 	)
 	return i, err
 }
 
 const getWorkspaceMembers = `-- name: GetWorkspaceMembers :many
-SELECT u.user_email, u.id, wm.role, wm.joined_at
+SELECT u.user_email, u.id, wm.role, wm.joined_at, wm.share_permission_override
 FROM workspace_members wm
 JOIN users u ON u.id = wm.user_id
 WHERE wm.workspace_id = $1
 `
 
 type GetWorkspaceMembersRow struct {
-	UserEmail string    `json:"user_email"`
-	ID        uuid.UUID `json:"id"`
-	Role      string    `json:"role"`
-	JoinedAt  time.Time `json:"joined_at"`
+	UserEmail               string       `json:"user_email"`
+	ID                      uuid.UUID    `json:"id"`
+	Role                    string       `json:"role"`
+	JoinedAt                time.Time    `json:"joined_at"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
 }
 
 func (q *Queries) GetWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]GetWorkspaceMembersRow, error) {
@@ -553,6 +601,7 @@ func (q *Queries) GetWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID
 			&i.ID,
 			&i.Role,
 			&i.JoinedAt,
+			&i.SharePermissionOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -658,6 +707,69 @@ func (q *Queries) GetWorkspaceQuotaDetails(ctx context.Context, id uuid.UUID) (G
 	return i, err
 }
 
+const getWorkspaceRetentionPolicy = `-- name: GetWorkspaceRetentionPolicy :one
+SELECT
+    w.owner_id,
+    w.max_file_versions,
+    w.version_retention_seconds,
+    w.retention_updated_by,
+    w.retention_updated_at,
+    p.max_file_versions AS plan_max_file_versions,
+    p.version_retention_seconds AS plan_version_retention_seconds
+FROM workspaces w
+JOIN users u ON u.id = w.owner_id
+LEFT JOIN plans p ON p.id = u.plan_id
+WHERE w.id = $1
+`
+
+type GetWorkspaceRetentionPolicyRow struct {
+	OwnerID                     uuid.UUID     `json:"owner_id"`
+	MaxFileVersions             sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds     sql.NullInt64 `json:"version_retention_seconds"`
+	RetentionUpdatedBy          uuid.NullUUID `json:"retention_updated_by"`
+	RetentionUpdatedAt          sql.NullTime  `json:"retention_updated_at"`
+	PlanMaxFileVersions         sql.NullInt64 `json:"plan_max_file_versions"`
+	PlanVersionRetentionSeconds sql.NullInt64 `json:"plan_version_retention_seconds"`
+}
+
+func (q *Queries) GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID) (GetWorkspaceRetentionPolicyRow, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceRetentionPolicy, id)
+	var i GetWorkspaceRetentionPolicyRow
+	err := row.Scan(
+		&i.OwnerID,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
+		&i.PlanMaxFileVersions,
+		&i.PlanVersionRetentionSeconds,
+	)
+	return i, err
+}
+
+const getWorkspaceSharePermission = `-- name: GetWorkspaceSharePermission :one
+SELECT
+  CASE
+    WHEN wm.role = 'owner' THEN true
+    ELSE COALESCE(wm.share_permission_override, wm.role IN ('admin', 'editor'))
+  END::BOOLEAN AS can_share
+FROM workspace_members wm
+JOIN workspaces w ON w.id = wm.workspace_id
+WHERE wm.workspace_id = $1 AND wm.user_id = $2
+`
+
+type GetWorkspaceSharePermissionParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetWorkspaceSharePermission(ctx context.Context, arg GetWorkspaceSharePermissionParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceSharePermission, arg.WorkspaceID, arg.UserID)
+	var can_share bool
+	err := row.Scan(&can_share)
+	return can_share, err
+}
+
 const listWorkspaceIDsByOwner = `-- name: ListWorkspaceIDsByOwner :many
 SELECT id FROM workspaces WHERE owner_id = $1
 `
@@ -702,7 +814,7 @@ const renameWorkspace = `-- name: RenameWorkspace :one
 UPDATE workspaces
 SET name = $2
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type RenameWorkspaceParams struct {
@@ -719,6 +831,10 @@ func (q *Queries) RenameWorkspace(ctx context.Context, arg RenameWorkspaceParams
 		&i.Name,
 		&i.OwnerID,
 		&i.CreatedAt,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -727,7 +843,7 @@ const renameWorkspaceWithSlug = `-- name: RenameWorkspaceWithSlug :one
 UPDATE workspaces
 SET name = $2, slug = $3
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type RenameWorkspaceWithSlugParams struct {
@@ -745,6 +861,10 @@ func (q *Queries) RenameWorkspaceWithSlug(ctx context.Context, arg RenameWorkspa
 		&i.Name,
 		&i.OwnerID,
 		&i.CreatedAt,
+		&i.MaxFileVersions,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -763,5 +883,68 @@ type UpdateWorkspaceMemberRoleParams struct {
 
 func (q *Queries) UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) error {
 	_, err := q.db.ExecContext(ctx, updateWorkspaceMemberRole, arg.Role, arg.WorkspaceID, arg.UserID)
+	return err
+}
+
+const updateWorkspaceMemberSharePermission = `-- name: UpdateWorkspaceMemberSharePermission :execrows
+UPDATE workspace_members wm
+SET share_permission_override = $3
+FROM workspaces w
+WHERE wm.workspace_id = $1
+  AND wm.user_id = $2
+  AND w.id = wm.workspace_id
+  AND wm.role <> 'owner'
+  AND EXISTS (
+    SELECT 1
+    FROM workspace_members caller
+    WHERE caller.workspace_id = wm.workspace_id
+      AND caller.user_id = $4
+      AND caller.role IN ('owner', 'admin')
+  )
+`
+
+type UpdateWorkspaceMemberSharePermissionParams struct {
+	WorkspaceID             uuid.UUID    `json:"workspace_id"`
+	UserID                  uuid.UUID    `json:"user_id"`
+	SharePermissionOverride sql.NullBool `json:"share_permission_override"`
+	CallerID                uuid.UUID    `json:"caller_id"`
+}
+
+func (q *Queries) UpdateWorkspaceMemberSharePermission(ctx context.Context, arg UpdateWorkspaceMemberSharePermissionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateWorkspaceMemberSharePermission,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.SharePermissionOverride,
+		arg.CallerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateWorkspaceRetention = `-- name: UpdateWorkspaceRetention :exec
+UPDATE workspaces
+SET max_file_versions = $3,
+    version_retention_seconds = $4,
+    retention_updated_by = $2,
+    retention_updated_at = now()
+WHERE id = $1
+`
+
+type UpdateWorkspaceRetentionParams struct {
+	ID                      uuid.UUID     `json:"id"`
+	RetentionUpdatedBy      uuid.NullUUID `json:"retention_updated_by"`
+	MaxFileVersions         sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds sql.NullInt64 `json:"version_retention_seconds"`
+}
+
+func (q *Queries) UpdateWorkspaceRetention(ctx context.Context, arg UpdateWorkspaceRetentionParams) error {
+	_, err := q.db.ExecContext(ctx, updateWorkspaceRetention,
+		arg.ID,
+		arg.RetentionUpdatedBy,
+		arg.MaxFileVersions,
+		arg.VersionRetentionSeconds,
+	)
 	return err
 }

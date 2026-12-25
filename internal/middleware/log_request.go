@@ -36,6 +36,7 @@ func RequestLogger(base *zap.SugaredLogger) func(http.Handler) http.Handler {
 
 			reqLog := base.With("request_id", reqID)
 			ctx := logger.WithContext(r.Context(), reqLog)
+			ctx = logger.WithRequestID(ctx, reqID)
 
 			wrapped := &wrappedResponseWriter{ResponseWriter: w, status: http.StatusOK}
 			start := time.Now()

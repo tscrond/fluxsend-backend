@@ -47,6 +47,19 @@ func (s *CoreHandlers) shareWith(w http.ResponseWriter, r *http.Request) {
 		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_json")
 		return
 	}
+	var pinnedVersionID *uuid.UUID
+	if req.VersionID != "" {
+		versionID, err := uuid.Parse(req.VersionID)
+		if err != nil {
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_version_id")
+			return
+		}
+		if len(req.Objects) != 1 {
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "pinned_version_requires_single_file")
+			return
+		}
+		pinnedVersionID = &versionID
+	}
 
 	if exceedInfo, err := s.validateClassicSharePlan(r.Context(), userUUID, authUserWithPlan.UserPlan, int64(len(req.Objects))); err != nil {
 		if errors.Is(err, ErrDailyShareLimitExceeded) {
@@ -58,7 +71,7 @@ func (s *CoreHandlers) shareWith(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shares, notificationStatus, err := s.shares.ShareWith(r.Context(), authUser.Email, userUUID, req.Email, req.Objects, req.Duration, req.Password, req.SendEmail)
+	shares, notificationStatus, err := s.shares.ShareWith(r.Context(), authUser.Email, userUUID, req.Email, req.Objects, req.Duration, req.Password, req.SendEmail, pinnedVersionID)
 	if err != nil {
 		if errors.Is(err, service.ErrShareQuotaExceeded) {
 			pkg.WriteJSONResponse(w, http.StatusTooManyRequests, "exceeded_plan_limits", shareLimitExceededInfo(authUserWithPlan.UserPlan))
@@ -66,6 +79,14 @@ func (s *CoreHandlers) shareWith(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, service.ErrPasswordTooLong) {
 			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "password_too_long")
+			return
+		}
+		if errors.Is(err, service.ErrFileVersionNotFound) {
+			pkg.WriteJSONResponse(w, http.StatusNotFound, "", "file_version_not_found")
+			return
+		}
+		if errors.Is(err, service.ErrPinnedShareRequiresSingleFile) {
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "pinned_version_requires_single_file")
 			return
 		}
 		log.Errorw("shareWith error", "error", err)

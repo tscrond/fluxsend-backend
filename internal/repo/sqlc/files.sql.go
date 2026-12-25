@@ -27,7 +27,7 @@ func (q *Queries) DeleteFileByNameAndId(ctx context.Context, arg DeleteFileByNam
 }
 
 const getFileById = `-- name: GetFileById :one
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files WHERE id = $1
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files WHERE id = $1
 `
 
 func (q *Queries) GetFileById(ctx context.Context, id int32) (File, error) {
@@ -43,12 +43,15 @@ func (q *Queries) GetFileById(ctx context.Context, id int32) (File, error) {
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
 
 const getFileByOwnerAndID = `-- name: GetFileByOwnerAndID :one
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files
 WHERE owner_id = $1 AND id = $2
 `
 
@@ -70,6 +73,9 @@ func (q *Queries) GetFileByOwnerAndID(ctx context.Context, arg GetFileByOwnerAnd
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
@@ -138,7 +144,7 @@ func (q *Queries) GetFileIdFromToken(ctx context.Context, privateDownloadToken s
 
 const getFilesByOwner = `-- name: GetFilesByOwner :many
 
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files WHERE owner_id = $1
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files WHERE owner_id = $1
 `
 
 // -- name: InsertFileReturningID :one
@@ -165,6 +171,9 @@ func (q *Queries) GetFilesByOwner(ctx context.Context, ownerID uuid.UUID) ([]Fil
 			&i.OwnerID,
 			&i.StorageMapping,
 			&i.CreatedAt,
+			&i.VersionRetentionSeconds,
+			&i.RetentionUpdatedBy,
+			&i.RetentionUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -182,7 +191,7 @@ func (q *Queries) GetFilesByOwner(ctx context.Context, ownerID uuid.UUID) ([]Fil
 const insertFile = `-- name: InsertFile :one
 INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at
+RETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type InsertFileParams struct {
@@ -216,12 +225,15 @@ func (q *Queries) InsertFile(ctx context.Context, arg InsertFileParams) (File, e
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
 
 const lockFileByIDAndOwner = `-- name: LockFileByIDAndOwner :one
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files
 WHERE id = $1 AND owner_id = $2
 FOR UPDATE
 `
@@ -244,12 +256,15 @@ func (q *Queries) LockFileByIDAndOwner(ctx context.Context, arg LockFileByIDAndO
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }
 
 const lockFileByOwnerAndName = `-- name: LockFileByOwnerAndName :one
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files
 WHERE owner_id = $1 AND file_name = $2
 FOR UPDATE
 `
@@ -272,6 +287,9 @@ func (q *Queries) LockFileByOwnerAndName(ctx context.Context, arg LockFileByOwne
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }

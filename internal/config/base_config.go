@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -14,6 +16,15 @@ type BaseRuntimeConfig struct {
 	Storage          StorageConfig
 	Mail             MailConfig
 	CloudFront       CloudFrontConfig
+	VersionRetention VersionRetentionConfig
+}
+
+type VersionRetentionConfig struct {
+	Enabled    bool
+	Interval   time.Duration
+	BatchSize  int
+	MaxBytes   int64
+	RetryDelay time.Duration
 }
 
 type StorageConfig struct {
@@ -133,6 +144,19 @@ func NewBaseRuntimeConfig(v *viper.Viper) (*BaseRuntimeConfig, error) {
 			PrivateKeyPath:  v.GetString("api.cloudfront.private_key_path"),
 			KeyPairID:       v.GetString("api.cloudfront.key_pair_id"),
 		},
+		VersionRetention: VersionRetentionConfig{
+			Enabled:    v.GetBool("api.version_retention.enabled"),
+			Interval:   v.GetDuration("api.version_retention.interval"),
+			BatchSize:  v.GetInt("api.version_retention.batch_size"),
+			MaxBytes:   v.GetInt64("api.version_retention.max_bytes"),
+			RetryDelay: v.GetDuration("api.version_retention.retry_delay"),
+		},
+	}
+	if baseRuntimeConfig.VersionRetention.Interval <= 0 ||
+		baseRuntimeConfig.VersionRetention.BatchSize <= 0 ||
+		baseRuntimeConfig.VersionRetention.MaxBytes <= 0 ||
+		baseRuntimeConfig.VersionRetention.RetryDelay <= 0 {
+		return nil, fmt.Errorf("version retention interval, batch_size, max_bytes, and retry_delay must be positive")
 	}
 
 	if baseRuntimeConfig.Mail.Provider == "" {

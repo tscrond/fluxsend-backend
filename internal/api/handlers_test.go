@@ -37,6 +37,7 @@ type testDeps struct {
 	workspaces *apimocks.MockWorkspaceService
 	users      *apimocks.MockUserService
 	wsFiles    *apimocks.MockWorkspaceFileService
+	wsShares   *apimocks.MockWorkspaceShareService
 	apiKeys    *apimocks.MockAPIKeyService
 	repo       *mocks.MockRepository
 	stor       *mocks.MockObjectStorage
@@ -49,6 +50,7 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		wsShares:   apimocks.NewMockWorkspaceShareService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -56,15 +58,16 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 
 	srv := NewAPIServer(config.BackendConfig{}, APIServerDependencies{
 		CoreHandlersDependencies: CoreHandlersDependencies{
-			Log:            zap.NewNop().Sugar(),
-			BucketHandler:  deps.stor,
-			Repository:     deps.repo,
-			Files:          deps.files,
-			Shares:         deps.shares,
-			Users:          deps.users,
-			Workspaces:     deps.workspaces,
-			WorkspaceFiles: deps.wsFiles,
-			ApiKeys:        deps.apiKeys,
+			Log:             zap.NewNop().Sugar(),
+			BucketHandler:   deps.stor,
+			Repository:      deps.repo,
+			Files:           deps.files,
+			Shares:          deps.shares,
+			Users:           deps.users,
+			Workspaces:      deps.workspaces,
+			WorkspaceFiles:  deps.wsFiles,
+			WorkspaceShares: deps.wsShares,
+			ApiKeys:         deps.apiKeys,
 		},
 	})
 	return srv, deps
@@ -77,6 +80,7 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		wsShares:   apimocks.NewMockWorkspaceShareService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -84,15 +88,16 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 
 	srv := NewCLIServer(config.BackendConfig{}, routePrefix, CLIServerDependencies{
 		CoreHandlersDependencies: CoreHandlersDependencies{
-			Log:            zap.NewNop().Sugar(),
-			BucketHandler:  deps.stor,
-			Repository:     deps.repo,
-			Files:          deps.files,
-			Shares:         deps.shares,
-			Users:          deps.users,
-			Workspaces:     deps.workspaces,
-			WorkspaceFiles: deps.wsFiles,
-			ApiKeys:        deps.apiKeys,
+			Log:             zap.NewNop().Sugar(),
+			BucketHandler:   deps.stor,
+			Repository:      deps.repo,
+			Files:           deps.files,
+			Shares:          deps.shares,
+			Users:           deps.users,
+			Workspaces:      deps.workspaces,
+			WorkspaceFiles:  deps.wsFiles,
+			WorkspaceShares: deps.wsShares,
+			ApiKeys:         deps.apiKeys,
 		},
 	})
 	return srv, deps
@@ -150,12 +155,14 @@ func TestUploadHandler_NoAuth(t *testing.T) {
 func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 	tests := []struct {
 		name       string
+		method     string
 		handler    func(*gomock.Controller) http.Handler
 		path       string
 		statusCode int
 	}{
 		{
-			name: "api server",
+			name:   "api server",
+			method: http.MethodGet,
 			handler: func(ctrl *gomock.Controller) http.Handler {
 				srv, _ := newTestServer(ctrl)
 				return srv.Handler()
@@ -164,7 +171,8 @@ func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 			statusCode: http.StatusForbidden,
 		},
 		{
-			name: "cli server",
+			name:   "cli server",
+			method: http.MethodGet,
 			handler: func(ctrl *gomock.Controller) http.Handler {
 				srv, _ := newTestCLIServer(ctrl, "/api")
 				return srv.Handler()
@@ -172,12 +180,32 @@ func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 			path:       "/api/files/tree",
 			statusCode: http.StatusForbidden,
 		},
+		{
+			name:   "api retention update",
+			method: http.MethodPatch,
+			handler: func(ctrl *gomock.Controller) http.Handler {
+				srv, _ := newTestServer(ctrl)
+				return srv.Handler()
+			},
+			path:       "/workspaces/" + uuid.NewString() + "/retention",
+			statusCode: http.StatusForbidden,
+		},
+		{
+			name:   "cli retention update",
+			method: http.MethodPatch,
+			handler: func(ctrl *gomock.Controller) http.Handler {
+				srv, _ := newTestCLIServer(ctrl, "/api")
+				return srv.Handler()
+			},
+			path:       "/api/workspaces/" + uuid.NewString() + "/retention",
+			statusCode: http.StatusForbidden,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
 
 			tt.handler(ctrl).ServeHTTP(w, req)
@@ -568,7 +596,7 @@ func TestShareWith_HappyPath(t *testing.T) {
 
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
 	deps.shares.EXPECT().ShareWith(gomock.Any(), "sender@example.com", gomock.Any(),
-		"recipient@example.com", []string{"file.txt"}, "24h", "", false).
+		"recipient@example.com", []string{"file.txt"}, "24h", "", false, nil).
 		Return(nil, "", nil)
 
 	body, _ := json.Marshal(map[string]any{
@@ -587,6 +615,123 @@ func TestShareWith_HappyPath(t *testing.T) {
 	srv.shareWith(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestShareWith_PassesPinnedVersionToService(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+	userID := uuid.New()
+	planID := uuid.New()
+	versionID := uuid.New()
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
+	deps.shares.EXPECT().ShareWith(
+		gomock.Any(), "sender@example.com", userID, "recipient@example.com",
+		[]string{"file.txt"}, "24h", "", false, &versionID,
+	).Return(nil, "", nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"email": "recipient@example.com", "objects": []string{"file.txt"},
+		"duration": "24h", "send_email": false, "version_id": versionID.String(),
+	})
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/share", bytes.NewReader(body)),
+		"sender@example.com", userID.String(), defaultPlan(planID.String()),
+	)
+	w := httptest.NewRecorder()
+	srv.shareWith(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestShareWith_RejectsInvalidOrAmbiguousPin(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	userID := uuid.New()
+	cases := []struct {
+		name string
+		body map[string]any
+		code string
+	}{
+		{
+			name: "invalid uuid",
+			body: map[string]any{
+				"email": "recipient@example.com", "objects": []string{"file.txt"},
+				"duration": "24h", "version_id": "not-a-version",
+			},
+			code: "invalid_version_id",
+		},
+		{
+			name: "multiple files",
+			body: map[string]any{
+				"email": "recipient@example.com", "objects": []string{"one.txt", "two.txt"},
+				"duration": "24h", "version_id": uuid.NewString(),
+			},
+			code: "pinned_version_requires_single_file",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(tc.body)
+			req := injectAuth(
+				httptest.NewRequest(http.MethodPost, "/files/share", bytes.NewReader(body)),
+				"sender@example.com", userID.String(), defaultPlan(uuid.NewString()),
+			)
+			w := httptest.NewRecorder()
+			srv.shareWith(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), tc.code)
+		})
+	}
+}
+
+func TestQuickShare_PassesPinnedVersionToService(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+	userID := uuid.New()
+	versionID := uuid.New()
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
+	deps.shares.EXPECT().QuickShare(
+		gomock.Any(), "sender@example.com", userID, "file.txt", "24h", "", &versionID,
+	).Return(&service.QuickShareResult{SharingToken: "token"}, nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"object": "file.txt", "duration": "24h", "version_id": versionID.String(),
+	})
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/quick_share", bytes.NewReader(body)),
+		"sender@example.com", userID.String(), defaultPlan(uuid.NewString()),
+	)
+	w := httptest.NewRecorder()
+	srv.quickShare(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestQuickShare_RejectsInvalidPinnedVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/quick_share",
+			bytes.NewBufferString(`{"object":"file.txt","version_id":"not-a-version"}`)),
+		"sender@example.com", uuid.NewString(), defaultPlan(uuid.NewString()),
+	)
+	w := httptest.NewRecorder()
+	srv.quickShare(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "invalid_version_id")
 }
 
 func TestShareWith_BatchExceedsQuota(t *testing.T) {

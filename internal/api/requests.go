@@ -9,7 +9,7 @@ type PrivateAPIKeyCreateRequest struct {
 type WorkspaceAPIKeyCreateRequest struct {
 	Name        string   `json:"name" binding:"required" example:"ci-deploy"`
 	Description string   `json:"description" example:"CI deployment key"`
-	Scopes      []string `json:"scopes" binding:"required" example:"workspaces:read,workspaces:files:read" enums:"workspaces:read,workspaces:write,workspaces:delete,workspaces:members:read,workspaces:members:manage,workspaces:invites:manage,workspaces:files:read,workspaces:files:write,workspaces:files:delete"`
+	Scopes      []string `json:"scopes" binding:"required" example:"workspaces:read,workspaces:files:read" enums:"workspaces:read,workspaces:write,workspaces:delete,workspaces:members:read,workspaces:members:manage,workspaces:invites:manage,workspaces:files:read,workspaces:files:write,workspaces:files:delete,workspaces:shares:read,workspaces:shares:write,workspaces:shares:delete"`
 }
 
 type APIKeyDeleteRequest struct {
@@ -30,9 +30,10 @@ type NoteContentRequest struct {
 }
 
 type QuickShareRequest struct {
-	Object   string `json:"object" binding:"required" example:"documents/report.pdf"`
-	Duration string `json:"duration" example:"24h"`
-	Password string `json:"password" example:"share-secret"`
+	Object    string `json:"object" binding:"required" example:"documents/report.pdf"`
+	Duration  string `json:"duration" example:"24h"`
+	Password  string `json:"password" example:"share-secret"`
+	VersionID string `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
 
 type MarkSeenRequest struct {
@@ -45,6 +46,7 @@ type ShareRequest struct {
 	Duration  string   `json:"duration" binding:"required" example:"24h"`
 	Password  string   `json:"password" example:"share-secret"`
 	SendEmail bool     `json:"send_email" example:"true"`
+	VersionID string   `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
 
 type SharePasswordRequest struct {
@@ -82,6 +84,19 @@ type WorkspaceMemberRoleRequest struct {
 	Role        string `json:"role" binding:"required" enums:"owner,admin,editor,viewer" example:"editor"`
 }
 
+type WorkspaceMemberSharePermissionRequest struct {
+	WorkspaceID     string `json:"workspace_id" binding:"required" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
+	UserID          string `json:"user_id" binding:"required" format:"uuid" example:"0f8fad5b-d9cb-469f-a165-70867728950e"`
+	SharePermission *bool  `json:"share_permission_override" extensions:"x-nullable" example:"false"`
+}
+
+type WorkspaceShareCreateRequest struct {
+	Email     string `json:"email,omitempty" format:"email" example:"colleague@example.com"`
+	Duration  string `json:"duration" binding:"required" example:"24h"`
+	Password  string `json:"password,omitempty" example:"share-secret"`
+	VersionID string `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
+}
+
 type WorkspaceFileMoveRequest struct {
 	FileID      string `json:"file_id" binding:"required" format:"uuid" example:"0f8fad5b-d9cb-469f-a165-70867728950e"`
 	Destination string `json:"destination" binding:"required" example:"archive/report.pdf"`
@@ -94,4 +109,18 @@ type WorkspaceFolderCreateRequest struct {
 
 type RestoreFileVersionRequest struct {
 	ExpectedCurrentVersionID string `json:"expected_current_version_id" example:"550e8400-e29b-41d4-a716-446655440000"`
+}
+
+type UpdateFileVersionCommentRequest struct {
+	Comment                  string `json:"comment" binding:"required" maxLength:"500" example:"Approved client copy"`
+	ExpectedCurrentVersionID string `json:"expected_current_version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
+}
+
+type WorkspaceRetentionUpdateRequest struct {
+	MaxFileVersions         *int64 `json:"max_file_versions" extensions:"x-nullable" example:"25"`
+	VersionRetentionSeconds *int64 `json:"version_retention_seconds" extensions:"x-nullable" example:"604800"`
+}
+
+type FileRetentionUpdateRequest struct {
+	VersionRetentionSeconds *int64 `json:"version_retention_seconds" extensions:"x-nullable" example:"3600"`
 }

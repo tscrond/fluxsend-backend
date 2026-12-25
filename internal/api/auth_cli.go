@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
+	"github.com/tscrond/fluxsend-backend/internal/operation"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 	"github.com/tscrond/fluxsend-backend/internal/scope"
 	"github.com/tscrond/fluxsend-backend/internal/userdata"
@@ -158,6 +159,11 @@ func (s *CLIServer) authMiddleware(next http.Handler) http.Handler {
 			ctx = context.WithValue(ctx, userdata.AuthorizedUserWithPlanContextKey, &userdata.AuthorizedUserWithPlan{
 				AuthorizedUserInfo: *authorizedUser,
 				UserPlan:           mappedUserPlan,
+			})
+			ctx = operation.WithActor(ctx, operation.Actor{
+				Kind:    operation.ActorAPIKey,
+				ID:      authorizedCLIUser.ApiKeyID.String(),
+				Display: operation.DisplaySnapshot(authorizedCLIUser.ApiKeyName, operation.KeyPrefix(apiKey)),
 			})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
