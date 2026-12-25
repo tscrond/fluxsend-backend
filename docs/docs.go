@@ -6799,7 +6799,8 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "share_permission_override": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "x-nullable": true
                 },
                 "user_id": {
                     "type": "string"
@@ -7572,7 +7573,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "share_permission_override": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "x-nullable": true
                 },
                 "user_id": {
                     "type": "string"
@@ -7668,7 +7670,8 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "pinned_version_number": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "target": {
                     "type": "string"
@@ -7709,7 +7712,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pinned_version_number": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "received": {
                     "type": "boolean"
@@ -7718,7 +7722,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "revoked_at": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "sharing_link": {
                     "type": "string"

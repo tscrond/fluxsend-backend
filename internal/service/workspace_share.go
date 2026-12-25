@@ -44,11 +44,11 @@ type WorkspaceShareResult struct {
 	SharingLink         string     `json:"sharing_link"`
 	Target              string     `json:"target"`
 	PinnedVersionID     string     `json:"pinned_version_id,omitempty"`
-	PinnedVersionNumber *int32     `json:"pinned_version_number,omitempty"`
+	PinnedVersionNumber *int32     `json:"pinned_version_number,omitempty" extensions:"x-nullable"`
 	ExpiresAt           time.Time  `json:"expires_at"`
 	PasswordProtected   bool       `json:"password_protected"`
 	Received            bool       `json:"received"`
-	RevokedAt           *time.Time `json:"revoked_at,omitempty"`
+	RevokedAt           *time.Time `json:"revoked_at,omitempty" extensions:"x-nullable"`
 	CreatedAt           time.Time  `json:"created_at"`
 }
 
@@ -57,7 +57,7 @@ type WorkspaceShareInfo struct {
 	ExpiresAt           time.Time `json:"expires_at"`
 	PasswordProtected   bool      `json:"password_protected"`
 	Target              string    `json:"target"`
-	PinnedVersionNumber *int32    `json:"pinned_version_number,omitempty"`
+	PinnedVersionNumber *int32    `json:"pinned_version_number,omitempty" extensions:"x-nullable"`
 }
 
 type WorkspaceShareService interface {

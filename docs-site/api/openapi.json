@@ -1770,6 +1770,7 @@
             "type": "boolean"
           },
           "share_permission_override": {
+            "nullable": true,
             "type": "boolean"
           },
           "user_id": {
@@ -2543,6 +2544,7 @@
             "type": "string"
           },
           "share_permission_override": {
+            "nullable": true,
             "type": "boolean"
           },
           "user_id": {
@@ -2639,6 +2641,7 @@
             "type": "boolean"
           },
           "pinned_version_number": {
+            "nullable": true,
             "type": "integer"
           },
           "target": {
@@ -2680,6 +2683,7 @@
             "type": "string"
           },
           "pinned_version_number": {
+            "nullable": true,
             "type": "integer"
           },
           "received": {
@@ -2689,6 +2693,7 @@
             "type": "string"
           },
           "revoked_at": {
+            "nullable": true,
             "type": "string"
           },
           "sharing_link": {

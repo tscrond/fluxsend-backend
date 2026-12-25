@@ -180,7 +180,7 @@ func TestVersionRetentionMigrations(t *testing.T) {
 	)
 	require.NoError(t, err, "failed workspace upload history can retain its workspace association")
 
-	require.NoError(t, migrations.Steps(-1), "the new migration must roll back with retained upload history")
+	require.NoError(t, migrations.Migrate(36), "file retention must roll back after the later workspace-share migration")
 	var rolledBackWorkspaceID uuid.NullUUID
 	require.NoError(t, db.QueryRow(`
 		SELECT workspace_id FROM file_version_operations WHERE id = $1`, operationID).

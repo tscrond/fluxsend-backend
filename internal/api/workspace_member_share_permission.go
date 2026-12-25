@@ -15,7 +15,7 @@ type WorkspaceMemberSharePermissionResult struct {
 	WorkspaceID             uuid.UUID `json:"workspace_id"`
 	UserID                  uuid.UUID `json:"user_id"`
 	CanShare                bool      `json:"can_share"`
-	SharePermissionOverride *bool     `json:"share_permission_override"`
+	SharePermissionOverride *bool     `json:"share_permission_override" extensions:"x-nullable"`
 }
 
 // changeMemberSharePermission sets or clears a non-owner member's share capability override.

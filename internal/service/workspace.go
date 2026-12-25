@@ -32,7 +32,7 @@ type WorkspaceMemberResult struct {
 	JoinedAt                string    `json:"joined_at"`
 	Email                   string    `json:"email"`
 	CanShare                bool      `json:"can_share"`
-	SharePermissionOverride *bool     `json:"share_permission_override"`
+	SharePermissionOverride *bool     `json:"share_permission_override" extensions:"x-nullable"`
 }
 
 type WorkspaceInviteResult struct {
