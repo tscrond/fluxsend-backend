@@ -691,6 +691,21 @@
         },
         "type": "object"
       },
+      "api.APIResponse-service_VersionOperationPage": {
+        "properties": {
+          "msg": {
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/service.VersionOperationPage"
+          },
+          "status": {
+            "example": 200,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "api.APIResponse-service_WorkspaceFilesTree": {
         "properties": {
           "msg": {
@@ -2035,6 +2050,71 @@
           },
           "workspace_slug": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "service.VersionOperationPage": {
+        "properties": {
+          "next_cursor": {
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/service.VersionOperationRow"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "service.VersionOperationRow": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor_display": {
+            "type": "string"
+          },
+          "actor_id": {
+            "type": "string"
+          },
+          "actor_kind": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "result_version_id": {
+            "type": "string"
+          },
+          "result_version_number": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_version_id": {
+            "type": "string"
+          },
+          "source_version_number": {
+            "type": "integer"
           }
         },
         "type": "object"
@@ -3898,6 +3978,94 @@
           }
         },
         "summary": "Edit file note",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/api/files/{file_id}/version-operations": {
+      "get": {
+        "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+        "parameters": [
+          {
+            "description": "Personal file ID",
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum operations to return (default 50, max 100)",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_VersionOperationPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List personal file version operations",
         "tags": [
           "Files"
         ]
@@ -6885,6 +7053,103 @@
           }
         },
         "summary": "Upload workspace file multipart part",
+        "tags": [
+          "Workspace Files"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/files/{file_id}/version-operations": {
+      "get": {
+        "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace file ID",
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum operations to return (default 50, max 100)",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_VersionOperationPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List workspace file version operations",
         "tags": [
           "Workspace Files"
         ]

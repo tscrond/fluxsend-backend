@@ -109,15 +109,19 @@ type WorkspaceFileService interface {
 // ── Constructor ───────────────────────────────────────────────────────────────
 
 func NewWorkspaceFileService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage) WorkspaceFileService {
-	return newWorkspaceFileService(log, queries, storage, nil)
+	return newWorkspaceFileService(log, queries, storage, nil, nil)
 }
 
 func NewWorkspaceFileServiceWithRepository(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository) WorkspaceFileService {
-	return newWorkspaceFileService(log, queries, storage, repository)
+	return newWorkspaceFileService(log, queries, storage, repository, nil)
 }
 
-func newWorkspaceFileService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository) WorkspaceFileService {
-	return &workspaceFileService{log: log, queries: queries, storage: storage, repository: repository}
+func NewWorkspaceFileServiceWithVersionOperations(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository, operations *VersionOperationRecorder) WorkspaceFileService {
+	return newWorkspaceFileService(log, queries, storage, repository, operations)
+}
+
+func newWorkspaceFileService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository, operations *VersionOperationRecorder) WorkspaceFileService {
+	return &workspaceFileService{log: log, queries: queries, storage: storage, repository: repository, operations: operations}
 }
 
 type workspaceFileService struct {
@@ -125,6 +129,7 @@ type workspaceFileService struct {
 	queries    sqlc.Querier
 	storage    storagetypes.ObjectStorage
 	repository repo.Repository
+	operations *VersionOperationRecorder
 }
 
 // ── Permission helpers ────────────────────────────────────────────────────────
@@ -377,6 +382,29 @@ func (w *workspaceFileService) AbortWorkspaceUpload(ctx context.Context, workspa
 }
 
 func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, workspaceId uuid.UUID, uploadId string) (*filedata.CompleteUploadResult, error) {
+	result, err := w.completeWorkspaceUpload(ctx, workspaceId, uploadId)
+	if err != nil && w.operations != nil {
+		if uploadID, parseErr := uuid.Parse(uploadId); parseErr == nil {
+			outcome, reason := operationFailureOutcome(err)
+			recordErr := w.operations.Record(ctx, w.queries, VersionOperationInput{
+				DefaultActorKind: "session",
+				DefaultActorID:   "",
+				Action:           VersionActionUploadComplete,
+				Target:           VersionOperationTarget{UploadID: &uploadID},
+				Outcome:          outcome,
+				Reason:           reason,
+				Source:           "workspace_multipart_upload",
+				Detail:           map[string]any{"workspace_id": workspaceId},
+			})
+			if recordErr != nil {
+				logger.FromContext(ctx).Errorw("failed to record workspace upload completion operation", "upload_id", uploadID, "error", recordErr)
+			}
+		}
+	}
+	return result, err
+}
+
+func (w *workspaceFileService) completeWorkspaceUpload(ctx context.Context, workspaceId uuid.UUID, uploadId string) (*filedata.CompleteUploadResult, error) {
 	upload, err := w.getWorkspaceUploadByID(ctx, workspaceId, uploadId)
 	if err != nil {
 		return nil, err
@@ -549,6 +577,27 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 
 		w.handleCompletedWorkspaceUploadFailure(ctx, workspaceId, upload, bucket, "upload completion update failure")
 		return nil, err
+	}
+	if w.operations != nil {
+		resultVersion, versionErr := txq.GetWorkspaceFileVersionByID(ctx, upload.StorageMapping)
+		if versionErr != nil {
+			return nil, versionErr
+		}
+		if err := w.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   upload.OwnerID.String(),
+			Action:           VersionActionUploadComplete,
+			Target: VersionOperationTarget{
+				WorkspaceID:     &workspaceId,
+				WorkspaceFileID: &file.ID,
+			},
+			ResultVersion: VersionOperationVersion(resultVersion.ID, resultVersion.VersionNumber),
+			Outcome:       VersionOutcomeSucceeded,
+			Reason:        "upload_published",
+			Source:        "workspace_multipart_upload",
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

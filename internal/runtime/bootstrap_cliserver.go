@@ -23,6 +23,7 @@ func BuildCLIServer(log *zap.SugaredLogger, cliConfig *config.CLIServerConfig, r
 			Repository:         runtime.Repository,
 			Files:              runtime.FileService,
 			Versions:           runtime.FileVersionService,
+			VersionOperations:  runtime.VersionOperations,
 			Shares:             runtime.ShareService,
 			Users:              runtime.UserService,
 			Workspaces:         runtime.WorkspaceService,

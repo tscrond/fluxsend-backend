@@ -1226,6 +1226,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/files/{file_id}/version-operations": {
+            "get": {
+                "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Files"
+                ],
+                "summary": "List personal file version operations",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Personal file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum operations to return (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Opaque cursor from the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_VersionOperationPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/files/{file_id}/versions": {
             "get": {
                 "description": "Returns immutable versions of a personal file, newest first.",
@@ -3490,6 +3555,78 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/workspaces/{workspace_id}/files/{file_id}/version-operations": {
+            "get": {
+                "description": "Returns newest-first version operation history with an opaque pagination cursor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace Files"
+                ],
+                "summary": "List workspace file version operations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "workspace_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum operations to return (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Opaque cursor from the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_VersionOperationPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/workspaces/{workspace_id}/files/{file_id}/versions": {
             "get": {
                 "description": "Returns immutable versions of a workspace file, newest first.",
@@ -4761,6 +4898,21 @@ const docTemplate = `{
                 },
                 "response": {
                     "$ref": "#/definitions/service.ShareInfo"
+                },
+                "status": {
+                    "type": "integer",
+                    "example": 200
+                }
+            }
+        },
+        "api.APIResponse-service_VersionOperationPage": {
+            "type": "object",
+            "properties": {
+                "msg": {
+                    "type": "string"
+                },
+                "response": {
+                    "$ref": "#/definitions/service.VersionOperationPage"
                 },
                 "status": {
                     "type": "integer",
@@ -6113,6 +6265,71 @@ const docTemplate = `{
                 },
                 "workspace_slug": {
                     "type": "string"
+                }
+            }
+        },
+        "service.VersionOperationPage": {
+            "type": "object",
+            "properties": {
+                "next_cursor": {
+                    "type": "string"
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.VersionOperationRow"
+                    }
+                }
+            }
+        },
+        "service.VersionOperationRow": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "actor_display": {
+                    "type": "string"
+                },
+                "actor_id": {
+                    "type": "string"
+                },
+                "actor_kind": {
+                    "type": "string"
+                },
+                "correlation_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "detail": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "id": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "result_version_id": {
+                    "type": "string"
+                },
+                "result_version_number": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "source_version_id": {
+                    "type": "string"
+                },
+                "source_version_number": {
+                    "type": "integer"
                 }
             }
         },

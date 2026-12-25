@@ -8,6 +8,7 @@ import (
 )
 
 type contextKey struct{}
+type requestIDKey struct{}
 
 // New builds a SugaredLogger. In production (appEnv=production) it outputs
 // JSON; otherwise it outputs a human-readable console format with colours.
@@ -43,4 +44,15 @@ func FromContext(ctx context.Context) *zap.SugaredLogger {
 		return l
 	}
 	return zap.NewNop().Sugar()
+}
+
+// WithRequestID stores the correlation ID used by request-scoped logs and
+// durable operation records.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, requestID)
+}
+
+func RequestID(ctx context.Context) string {
+	requestID, _ := ctx.Value(requestIDKey{}).(string)
+	return requestID
 }

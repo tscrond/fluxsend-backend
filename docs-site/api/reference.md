@@ -36,6 +36,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/files/delete/batch | Delete multiple files | Deletes several personal files in one request. |
 | DELETE | /api/files/delete | Delete a file | Deletes a file from the authenticated user's personal storage. |
 | GET | /api/files/{file_id}/versions | List personal file versions | Returns immutable versions of a personal file, newest first. |
+| GET | /api/files/{file_id}/version-operations | List personal file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
 | GET | /api/files/{checksum}/note | Get file note | Returns the note content for a file identified by checksum and file name. |
 | PUT | /api/files/{checksum}/note | Edit file note | Updates or creates the note for a file identified by checksum and file name. |
 | POST | /api/files/uploads/{upload_id}/complete | Complete personal file multipart upload | Finalizes a personal multipart upload after all parts have been uploaded and creates the file. |
@@ -85,6 +86,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | GET | /api/workspaces/{workspace_id}/files/download | Download workspace file | Creates a signed download URL for a workspace file and redirects or proxies based on mode. |
 | DELETE | /api/workspaces/{workspace_id}/files/delete | Delete workspace file | Deletes a workspace file when the caller has write access. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/versions | List workspace file versions | Returns immutable versions of a workspace file, newest first. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/version-operations | List workspace file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/complete | Complete workspace file multipart upload | Finalizes a workspace multipart upload after all parts have been uploaded and creates the file. |
 | DELETE | /api/workspaces/{workspace_id}/files/uploads/{upload_id} | Abort workspace file multipart upload | Aborts an incomplete workspace multipart upload and releases its uploaded parts. |
 | POST | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore | Restore workspace file version | Creates a new immutable current version from a retained version. |

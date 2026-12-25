@@ -122,6 +122,49 @@ type FileVersion struct {
 	IsCurrent       bool           `json:"is_current"`
 }
 
+type FileVersionOperation struct {
+	ID                  uuid.UUID       `json:"id"`
+	PersonalFileID      sql.NullInt32   `json:"personal_file_id"`
+	WorkspaceFileID     uuid.NullUUID   `json:"workspace_file_id"`
+	WorkspaceID         uuid.NullUUID   `json:"workspace_id"`
+	TargetUploadID      uuid.NullUUID   `json:"target_upload_id"`
+	ActorKind           string          `json:"actor_kind"`
+	ActorID             string          `json:"actor_id"`
+	ActorDisplay        string          `json:"actor_display"`
+	Action              string          `json:"action"`
+	SourceVersionID     uuid.NullUUID   `json:"source_version_id"`
+	ResultVersionID     uuid.NullUUID   `json:"result_version_id"`
+	SourceVersionNumber sql.NullInt32   `json:"source_version_number"`
+	ResultVersionNumber sql.NullInt32   `json:"result_version_number"`
+	CreatedAt           time.Time       `json:"created_at"`
+	Outcome             string          `json:"outcome"`
+	Reason              string          `json:"reason"`
+	Source              string          `json:"source"`
+	CorrelationID       string          `json:"correlation_id"`
+	AttemptKey          string          `json:"attempt_key"`
+	Detail              json.RawMessage `json:"detail"`
+}
+
+type FileVersionRetentionRelease struct {
+	VersionID       uuid.UUID     `json:"version_id"`
+	VersionNumber   int32         `json:"version_number"`
+	Scope           string        `json:"scope"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	WorkspaceID     uuid.NullUUID `json:"workspace_id"`
+	Bucket          string        `json:"bucket"`
+	StorageKey      string        `json:"storage_key"`
+	Size            int64         `json:"size"`
+	State           string        `json:"state"`
+	ClaimToken      uuid.UUID     `json:"claim_token"`
+	LeaseExpiresAt  time.Time     `json:"lease_expires_at"`
+	RetryAfter      sql.NullTime  `json:"retry_after"`
+	Attempts        int32         `json:"attempts"`
+	LastErrorCode   string        `json:"last_error_code"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
 type Identity struct {
 	ID             uuid.UUID      `json:"id"`
 	UserID         uuid.UUID      `json:"user_id"`

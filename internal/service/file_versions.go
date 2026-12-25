@@ -79,10 +79,11 @@ type FileVersionService interface {
 }
 
 type fileVersionService struct {
-	log     *zap.SugaredLogger
-	queries sqlc.Querier
-	storage storagetypes.ObjectStorage
-	repo    repo.Repository
+	log        *zap.SugaredLogger
+	queries    sqlc.Querier
+	storage    storagetypes.ObjectStorage
+	repo       repo.Repository
+	operations *VersionOperationRecorder
 }
 
 func NewFileVersionService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage) FileVersionService {
@@ -91,6 +92,10 @@ func NewFileVersionService(log *zap.SugaredLogger, queries sqlc.Querier, storage
 
 func NewFileVersionServiceWithRepository(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository) FileVersionService {
 	return &fileVersionService{log: log, queries: queries, storage: storage, repo: repository}
+}
+
+func NewFileVersionServiceWithVersionOperations(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, repository repo.Repository, operations *VersionOperationRecorder) FileVersionService {
+	return &fileVersionService{log: log, queries: queries, storage: storage, repo: repository, operations: operations}
 }
 
 func (s *fileVersionService) ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*FileVersionPage, error) {
@@ -178,7 +183,28 @@ func (s *fileVersionService) GetPersonalVersionDownloadInfo(ctx context.Context,
 	}, nil
 }
 
-func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, sourceVersionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, sourceVersionID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (result *FileVersionResult, err error) {
+	operationVersion := &versionOperationVersion{ID: sourceVersionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil || operationVersion.Number <= 0 {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionRestore,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    operationVersion,
+			Outcome:          outcome,
+			Reason:           reason,
+			Source:           "version_restore",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Errorw("failed to record personal restore failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return nil, fmt.Errorf("restoring a file version requires repository transaction support")
 	}
@@ -202,6 +228,8 @@ func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID 
 		}
 		return nil, err
 	}
+	operationVersion.Number = source.VersionNumber
+	operationConfirmed = true
 	bucket, err := resolveUserBucketName(ctx, s.queries, s.storage.GetBucketBaseName(), userID)
 	if err != nil {
 		return nil, fmt.Errorf("resolving bucket: %w", err)
@@ -302,17 +330,53 @@ func (s *fileVersionService) RestorePersonalVersion(ctx context.Context, userID 
 	}); err != nil {
 		return nil, err
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionRestore,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    VersionOperationVersion(source.ID, source.VersionNumber),
+			ResultVersion:    VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:          VersionOutcomeSucceeded,
+			Reason:           "version_restored",
+			Source:           "version_restore",
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		cleanupDestination = false
 		return nil, err
 	}
 	committed = true
 	cleanupDestination = false
-	result := personalVersionResult(version, fileID)
-	return &result, nil
+	resultValue := personalVersionResult(version, fileID)
+	return &resultValue, nil
 }
 
-func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) error {
+func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (err error) {
+	operationVersion := &versionOperationVersion{ID: versionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionDelete,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    operationVersion,
+			Outcome:          outcome,
+			Reason:           reason,
+			Source:           "version_delete",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Warnw("failed to record personal delete failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return fmt.Errorf("deleting a file version requires repository transaction support")
 	}
@@ -355,6 +419,8 @@ func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID u
 		}
 		return err
 	}
+	operationVersion.Number = version.VersionNumber
+	operationConfirmed = true
 	if version.IsCurrent {
 		return ErrFileVersionIsCurrent
 	}
@@ -368,6 +434,20 @@ func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID u
 	if deleted == 0 {
 		return ErrFileVersionNotFound
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionDelete,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:          VersionOutcomeSucceeded,
+			Reason:           "version_deleted",
+			Source:           "version_delete",
+		}); err != nil {
+			return err
+		}
+	}
 	if err := s.storage.DeleteObjectFromBucket(ctx, version.StorageKey, bucket); err != nil {
 		return fmt.Errorf("deleting file version object: %w", err)
 	}
@@ -378,7 +458,28 @@ func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID u
 	return nil
 }
 
-func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (result *FileVersionResult, err error) {
+	operationVersion := &versionOperationVersion{ID: versionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionCommentUpdate,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    operationVersion,
+			Outcome:          outcome,
+			Reason:           reason,
+			Source:           "version_comment",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Warnw("failed to record personal comment failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
 	}
@@ -399,12 +500,15 @@ func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, u
 	if _, err := txq.GetFileByOwnerAndID(ctx, sqlc.GetFileByOwnerAndIDParams{OwnerID: userID, ID: fileID}); err != nil {
 		return nil, versionStorageError(err)
 	}
-	if _, err := txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
+	versionRecord, err := txq.GetPersonalFileVersion(ctx, sqlc.GetPersonalFileVersionParams{
 		PersonalFileID: sql.NullInt32{Int32: fileID, Valid: true},
 		ID:             versionID,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, versionStorageError(err)
 	}
+	operationVersion.Number = versionRecord.VersionNumber
+	operationConfirmed = true
 	current, currentErr := txq.GetCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: fileID, Valid: true})
 	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
 		return nil, err
@@ -420,13 +524,29 @@ func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, u
 	if err != nil {
 		return nil, versionStorageError(err)
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionCommentUpdate,
+			Target:           VersionOperationTarget{PersonalFileID: &fileID},
+			SourceVersion:    VersionOperationVersion(version.ID, version.VersionNumber),
+			ResultVersion:    VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:          VersionOutcomeSucceeded,
+			Reason:           "comment_updated",
+			Source:           "version_comment",
+			Detail:           map[string]any{"comment_present": comment != ""},
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	committed = true
 	logger.FromContext(ctx).Infow("file version comment updated", "user_id", userID, "file_id", fileID, "version_id", versionID, "comment_present", comment != "")
-	result := personalVersionResult(version, fileID)
-	return &result, nil
+	resultValue := personalVersionResult(version, fileID)
+	return &resultValue, nil
 }
 
 func (s *fileVersionService) GetPersonalVersion(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID) (*FileVersionResult, error) {
@@ -552,7 +672,34 @@ func (s *fileVersionService) GetWorkspaceVersionDownloadInfo(ctx context.Context
 	}, nil
 }
 
-func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, sourceVersionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, workspaceID, fileID, sourceVersionID, callerID uuid.UUID, expectedCurrentVersionID *uuid.UUID) (result *FileVersionResult, err error) {
+	operationVersion := &versionOperationVersion{ID: sourceVersionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		var sourceVersion *versionOperationVersion
+		if operationVersion.Number > 0 {
+			sourceVersion = operationVersion
+		}
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionRestore,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: sourceVersion,
+			Outcome:       outcome,
+			Reason:        reason,
+			Source:        "version_restore",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Warnw("failed to record workspace restore failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return nil, fmt.Errorf("restoring a file version requires repository transaction support")
 	}
@@ -567,6 +714,17 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 		return nil, err
 	}
 	if !wsCanWrite(role) {
+		if s.operations != nil {
+			if _, fileErr := s.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{ID: fileID, WorkspaceID: workspaceID}); fileErr == nil {
+				if versionRecord, versionErr := s.queries.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+					WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+					ID:              sourceVersionID,
+				}); versionErr == nil {
+					operationVersion.Number = versionRecord.VersionNumber
+					operationConfirmed = true
+				}
+			}
+		}
 		return nil, ErrWsForbidden
 	}
 	file, err := s.queries.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{
@@ -580,6 +738,15 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 		return nil, err
 	}
 	if err := checkWsOwnership(role, file.UploadedBy, callerID); err != nil {
+		if s.operations != nil {
+			operationConfirmed = true
+			if sourceRecord, sourceErr := s.queries.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+				WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+				ID:              sourceVersionID,
+			}); sourceErr == nil {
+				operationVersion.Number = sourceRecord.VersionNumber
+			}
+		}
 		return nil, err
 	}
 	source, err := s.queries.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
@@ -592,6 +759,8 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 		}
 		return nil, err
 	}
+	operationVersion.Number = source.VersionNumber
+	operationConfirmed = true
 	newVersionID := uuid.New()
 	destinationKey := workspaceUploadObjectKey(workspaceID, newVersionID)
 	bucket := s.storage.GetBucketBaseName()
@@ -698,18 +867,58 @@ func (s *fileVersionService) RestoreWorkspaceVersion(ctx context.Context, worksp
 	}); err != nil {
 		return nil, err
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionRestore,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: VersionOperationVersion(source.ID, source.VersionNumber),
+			ResultVersion: VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:       VersionOutcomeSucceeded,
+			Reason:        "version_restored",
+			Source:        "version_restore",
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		cleanupDestination = false
 		return nil, err
 	}
 	committed = true
 	cleanupDestination = false
-	result := personalVersionResult(version, 0)
-	result.FileID = fileID.String()
-	return &result, nil
+	resultValue := personalVersionResult(version, 0)
+	resultValue.FileID = fileID.String()
+	return &resultValue, nil
 }
 
-func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) error {
+func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (err error) {
+	operationVersion := &versionOperationVersion{ID: versionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionDelete,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: operationVersion,
+			Outcome:       outcome,
+			Reason:        reason,
+			Source:        "version_delete",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Warnw("failed to record workspace delete failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return fmt.Errorf("deleting a file version requires repository transaction support")
 	}
@@ -749,6 +958,15 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 		return err
 	}
 	if err := checkWsOwnership(role, file.UploadedBy, callerID); err != nil {
+		if s.operations != nil {
+			operationConfirmed = true
+			if versionRecord, versionErr := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+				WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+				ID:              versionID,
+			}); versionErr == nil {
+				operationVersion.Number = versionRecord.VersionNumber
+			}
+		}
 		return err
 	}
 	version, err := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
@@ -761,6 +979,8 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 		}
 		return err
 	}
+	operationVersion.Number = version.VersionNumber
+	operationConfirmed = true
 	if version.IsCurrent {
 		return ErrFileVersionIsCurrent
 	}
@@ -774,6 +994,22 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 	if deleted == 0 {
 		return ErrFileVersionNotFound
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionDelete,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:       VersionOutcomeSucceeded,
+			Reason:        "version_deleted",
+			Source:        "version_delete",
+		}); err != nil {
+			return err
+		}
+	}
 	if err := s.storage.DeleteObjectFromBucket(ctx, version.StorageKey, s.storage.GetBucketBaseName()); err != nil {
 		return fmt.Errorf("deleting file version object: %w", err)
 	}
@@ -784,7 +1020,30 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 	return nil
 }
 
-func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
+func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (result *FileVersionResult, err error) {
+	operationVersion := &versionOperationVersion{ID: versionID}
+	operationConfirmed := false
+	defer func() {
+		if err == nil || !operationConfirmed || s.operations == nil {
+			return
+		}
+		outcome, reason := operationFailureOutcome(err)
+		recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionCommentUpdate,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: operationVersion,
+			Outcome:       outcome,
+			Reason:        reason,
+			Source:        "version_comment",
+		})
+		if recordErr != nil {
+			logger.FromContext(ctx).Warnw("failed to record workspace comment failure", "file_id", fileID, "error", recordErr)
+		}
+	}()
 	if s.repo == nil {
 		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
 	}
@@ -810,17 +1069,31 @@ func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, 
 		return nil, err
 	}
 	if !wsCanWrite(role) {
+		if s.operations != nil {
+			if _, fileErr := txq.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{ID: fileID, WorkspaceID: workspaceID}); fileErr == nil {
+				if versionRecord, versionErr := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+					WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
+					ID:              versionID,
+				}); versionErr == nil {
+					operationVersion.Number = versionRecord.VersionNumber
+					operationConfirmed = true
+				}
+			}
+		}
 		return nil, ErrWsForbidden
 	}
 	if _, err := txq.GetWorkspaceFileById(ctx, sqlc.GetWorkspaceFileByIdParams{ID: fileID, WorkspaceID: workspaceID}); err != nil {
 		return nil, versionStorageError(err)
 	}
-	if _, err := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
+	versionRecord, err := txq.GetWorkspaceFileVersion(ctx, sqlc.GetWorkspaceFileVersionParams{
 		WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
 		ID:              versionID,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, versionStorageError(err)
 	}
+	operationVersion.Number = versionRecord.VersionNumber
+	operationConfirmed = true
 	current, currentErr := txq.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileID, Valid: true})
 	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
 		return nil, err
@@ -836,14 +1109,32 @@ func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, 
 	if err != nil {
 		return nil, versionStorageError(err)
 	}
+	if s.operations != nil {
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   callerID.String(),
+			Action:           VersionActionCommentUpdate,
+			Target: VersionOperationTarget{
+				WorkspaceID: &workspaceID, WorkspaceFileID: &fileID,
+			},
+			SourceVersion: VersionOperationVersion(version.ID, version.VersionNumber),
+			ResultVersion: VersionOperationVersion(version.ID, version.VersionNumber),
+			Outcome:       VersionOutcomeSucceeded,
+			Reason:        "comment_updated",
+			Source:        "version_comment",
+			Detail:        map[string]any{"comment_present": comment != ""},
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	committed = true
 	logger.FromContext(ctx).Infow("file version comment updated", "workspace_id", workspaceID, "file_id", fileID, "version_id", versionID, "caller_id", callerID, "comment_present", comment != "")
-	result := personalVersionResult(version, 0)
-	result.FileID = fileID.String()
-	return &result, nil
+	resultValue := personalVersionResult(version, 0)
+	resultValue.FileID = fileID.String()
+	return &resultValue, nil
 }
 
 func (s *fileVersionService) GetWorkspaceVersion(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID) (*FileVersionResult, error) {

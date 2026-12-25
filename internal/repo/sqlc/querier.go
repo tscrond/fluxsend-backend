@@ -25,10 +25,12 @@ type Querier interface {
 	CheckWorkspaceAPIKeyQuota(ctx context.Context, workspaceID uuid.UUID) (bool, error)
 	CheckWorkspaceResourceQuota(ctx context.Context, arg CheckWorkspaceResourceQuotaParams) (CheckWorkspaceResourceQuotaRow, error)
 	CheckWorkspacesPerUserQuota(ctx context.Context, ownerID uuid.UUID) (bool, error)
+	ClaimDueFileVersionRetentionReleases(ctx context.Context, arg ClaimDueFileVersionRetentionReleasesParams) ([]FileVersionRetentionRelease, error)
 	ClearCurrentPersonalFileVersion(ctx context.Context, personalFileID sql.NullInt32) error
 	ClearCurrentWorkspaceFileVersion(ctx context.Context, workspaceFileID uuid.NullUUID) error
 	CompleteFileUpload(ctx context.Context, arg CompleteFileUploadParams) (uuid.UUID, error)
 	CompleteFileUploadWithVersion(ctx context.Context, arg CompleteFileUploadWithVersionParams) (uuid.UUID, error)
+	CompleteFileVersionRetentionRelease(ctx context.Context, arg CompleteFileVersionRetentionReleaseParams) (int64, error)
 	ConsumeActiveEmailVerificationChallengesByUserAndPurpose(ctx context.Context, arg ConsumeActiveEmailVerificationChallengesByUserAndPurposeParams) error
 	ConsumeAuthRateLimitAttempt(ctx context.Context, arg ConsumeAuthRateLimitAttemptParams) (AuthRateLimit, error)
 	ConsumeEmailVerificationChallenge(ctx context.Context, id uuid.UUID) (EmailVerificationChallenge, error)
@@ -99,6 +101,8 @@ type Querier interface {
 	GetIdentityByUserID(ctx context.Context, userID uuid.UUID) (Identity, error)
 	GetLatestPersonalFileVersionNumber(ctx context.Context, personalFileID sql.NullInt32) (int32, error)
 	GetLatestWorkspaceFileVersionNumber(ctx context.Context, workspaceFileID uuid.NullUUID) (int32, error)
+	GetNextPersonalRetentionOwner(ctx context.Context, afterOwnerID uuid.UUID) (uuid.UUID, error)
+	GetNextWorkspaceRetentionScope(ctx context.Context, afterWorkspaceID uuid.UUID) (uuid.UUID, error)
 	GetNoteForFileById(ctx context.Context, arg GetNoteForFileByIdParams) (Note, error)
 	GetOldestRemovablePersonalFileVersion(ctx context.Context, arg GetOldestRemovablePersonalFileVersionParams) (GetOldestRemovablePersonalFileVersionRow, error)
 	GetOldestRemovableWorkspaceFileVersion(ctx context.Context, arg GetOldestRemovableWorkspaceFileVersionParams) (GetOldestRemovableWorkspaceFileVersionRow, error)
@@ -148,16 +152,21 @@ type Querier interface {
 	IncrementShareFailedAttempts(ctx context.Context, sharingToken string) (int32, error)
 	InsertFile(ctx context.Context, arg InsertFileParams) (File, error)
 	InsertFileVersion(ctx context.Context, arg InsertFileVersionParams) (FileVersion, error)
+	InsertFileVersionRetentionRelease(ctx context.Context, arg InsertFileVersionRetentionReleaseParams) error
 	InsertPublicShare(ctx context.Context, arg InsertPublicShareParams) (Share, error)
 	InsertPublicSharePasswordProtected(ctx context.Context, arg InsertPublicSharePasswordProtectedParams) (Share, error)
 	InsertShare(ctx context.Context, arg InsertShareParams) (Share, error)
 	InsertShareWithPassword(ctx context.Context, arg InsertShareWithPasswordParams) (Share, error)
+	InsertVersionOperation(ctx context.Context, arg InsertVersionOperationParams) (int64, error)
 	ListAPIKeyScopes(ctx context.Context, apiKeyID uuid.UUID) ([]string, error)
 	ListAllWorkspaceFileVersionStorageKeys(ctx context.Context, workspaceFileID uuid.NullUUID) ([]string, error)
+	ListDueFileVersionRetentionReleases(ctx context.Context, arg ListDueFileVersionRetentionReleasesParams) ([]ListDueFileVersionRetentionReleasesRow, error)
 	ListFileIDsWithoutPrivateToken(ctx context.Context) ([]int32, error)
 	ListFileUploadPartsByUploadID(ctx context.Context, uploadID uuid.UUID) ([]FileUploadPart, error)
 	ListPersonalFileVersionStorageKeys(ctx context.Context, personalFileID sql.NullInt32) ([]string, error)
 	ListPersonalFileVersions(ctx context.Context, arg ListPersonalFileVersionsParams) ([]ListPersonalFileVersionsRow, error)
+	ListPersonalRetentionVersions(ctx context.Context, ownerID uuid.UUID) ([]ListPersonalRetentionVersionsRow, error)
+	ListPersonalVersionOperations(ctx context.Context, arg ListPersonalVersionOperationsParams) ([]FileVersionOperation, error)
 	ListPlansAdmin(ctx context.Context) ([]Plan, error)
 	ListPrivateAPIKeysByUserID(ctx context.Context, userID uuid.UUID) ([]ListPrivateAPIKeysByUserIDRow, error)
 	ListStaleFileUploads(ctx context.Context, arg ListStaleFileUploadsParams) ([]FileUpload, error)
@@ -167,6 +176,8 @@ type Querier interface {
 	ListWorkspaceFileVersions(ctx context.Context, arg ListWorkspaceFileVersionsParams) ([]ListWorkspaceFileVersionsRow, error)
 	ListWorkspaceIDsByOwner(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error)
 	ListWorkspaceObjectKeysByUploader(ctx context.Context, uploadedBy uuid.UUID) ([]ListWorkspaceObjectKeysByUploaderRow, error)
+	ListWorkspaceRetentionVersions(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceRetentionVersionsRow, error)
+	ListWorkspaceVersionOperations(ctx context.Context, arg ListWorkspaceVersionOperationsParams) ([]FileVersionOperation, error)
 	LockFileByIDAndOwner(ctx context.Context, arg LockFileByIDAndOwnerParams) (File, error)
 	LockFileByOwnerAndName(ctx context.Context, arg LockFileByOwnerAndNameParams) (File, error)
 	LockPlanForShare(ctx context.Context, id uuid.UUID) (Plan, error)
@@ -182,9 +193,12 @@ type Querier interface {
 	MetricsWorkspacesTotal(ctx context.Context) (int64, error)
 	MoveWorkspaceFile(ctx context.Context, arg MoveWorkspaceFileParams) error
 	MoveWorkspaceFilesByPathPrefix(ctx context.Context, arg MoveWorkspaceFilesByPathPrefixParams) error
+	PersonalRetentionBacklog(ctx context.Context, now time.Time) (PersonalRetentionBacklogRow, error)
 	RenameWorkspace(ctx context.Context, arg RenameWorkspaceParams) (Workspace, error)
 	RenameWorkspaceWithSlug(ctx context.Context, arg RenameWorkspaceWithSlugParams) (Workspace, error)
 	ResetAuthRateLimit(ctx context.Context, arg ResetAuthRateLimitParams) error
+	RetentionReleaseBacklog(ctx context.Context) (RetentionReleaseBacklogRow, error)
+	RetryFileVersionRetentionRelease(ctx context.Context, arg RetryFileVersionRetentionReleaseParams) (int64, error)
 	RevokePrivateAPIKey(ctx context.Context, arg RevokePrivateAPIKeyParams) (ApiKey, error)
 	RevokeWorkspaceAPIKey(ctx context.Context, arg RevokeWorkspaceAPIKeyParams) (ApiKey, error)
 	SaveFileUploadPart(ctx context.Context, arg SaveFileUploadPartParams) (int64, error)
@@ -207,6 +221,7 @@ type Querier interface {
 	UpdateWorkspaceFolderLocation(ctx context.Context, arg UpdateWorkspaceFolderLocationParams) error
 	UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) error
 	UpdateWorkspaceRetention(ctx context.Context, arg UpdateWorkspaceRetentionParams) error
+	WorkspaceRetentionBacklog(ctx context.Context, now time.Time) (WorkspaceRetentionBacklogRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/tscrond/fluxsend-backend/internal/logger"
+	"github.com/tscrond/fluxsend-backend/internal/operation"
 	"github.com/tscrond/fluxsend-backend/internal/repo/sqlc"
 	"github.com/tscrond/fluxsend-backend/internal/userdata"
 	pkg "github.com/tscrond/fluxsend-backend/pkg"
@@ -1434,6 +1435,11 @@ func (s *APIServer) authMiddleware(next http.Handler) http.Handler {
 				UserPlan:           *userPlan,
 			},
 		)
+		ctx = operation.WithActor(ctx, operation.Actor{
+			Kind:    operation.ActorSession,
+			ID:      user.ID.String(),
+			Display: operation.DisplaySnapshot(identity.Name.String, user.UserEmail),
+		})
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
