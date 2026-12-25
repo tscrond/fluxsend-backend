@@ -45,10 +45,15 @@ func newSendMeSQLService(t *testing.T, storage *mocks.MockObjectStorage) (SendMe
 	return svc, mock
 }
 
+func sendMeNullWorkspace(id uuid.UUID) uuid.NullUUID {
+	return uuid.NullUUID{UUID: id, Valid: true}
+}
+
 func sendMeLinkByTokenRow() sqlc.GetSendMeLinkByTokenRow {
+	workspaceID := uuid.New()
 	return sqlc.GetSendMeLinkByTokenRow{
 		ID:                uuid.New(),
-		WorkspaceID:       uuid.New(),
+		WorkspaceID:       sendMeNullWorkspace(workspaceID),
 		CreatedBy:         uuid.New(),
 		DestinationFolder: "/Inbox",
 		SharingToken:      "token",
@@ -67,14 +72,14 @@ func TestSendMeService_CreateLink_DefaultFolderAndNoExpiry(t *testing.T) {
 	}).Return(true, nil)
 	q.EXPECT().CreateSendMeLink(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, params sqlc.CreateSendMeLinkParams) (sqlc.SendMeLink, error) {
-			assert.Equal(t, workspaceID, params.WorkspaceID)
+			assert.Equal(t, uuid.NullUUID{UUID: workspaceID, Valid: true}, params.WorkspaceID)
 			assert.Equal(t, actorID, params.CreatedBy)
 			assert.Equal(t, "/", params.DestinationFolder)
 			assert.NotEmpty(t, params.SharingToken)
 			assert.False(t, params.ExpiresAt.Valid)
 			return sqlc.SendMeLink{
 				ID:                linkID,
-				WorkspaceID:       workspaceID,
+				WorkspaceID:       uuid.NullUUID{UUID: workspaceID, Valid: true},
 				CreatedBy:         actorID,
 				DestinationFolder: "/",
 				SharingToken:      params.SharingToken,
@@ -89,6 +94,9 @@ func TestSendMeService_CreateLink_DefaultFolderAndNoExpiry(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "active", result.Status)
+	assert.Equal(t, "workspace", result.Scope)
+	require.NotNil(t, result.WorkspaceID)
+	assert.Equal(t, workspaceID, *result.WorkspaceID)
 	assert.Equal(t, "/", result.DestinationFolder)
 	assert.Equal(t, "owner@example.test", result.CreatedByEmail)
 	assert.Equal(t, 0, int(result.UploadCount))
@@ -112,7 +120,7 @@ func TestSendMeService_CreateLink_WithExpiryAndFallbackEndpoint(t *testing.T) {
 			assert.True(t, params.ExpiresAt.Time.After(time.Now()))
 			return sqlc.SendMeLink{
 				ID:                linkID,
-				WorkspaceID:       workspaceID,
+				WorkspaceID:       uuid.NullUUID{UUID: workspaceID, Valid: true},
 				CreatedBy:         actorID,
 				DestinationFolder: "/Inbox",
 				SharingToken:      params.SharingToken,
@@ -196,20 +204,20 @@ func TestSendMeService_ListLinks_StatusesAndPermission(t *testing.T) {
 		WorkspaceID: workspaceID, UserID: actorID,
 	}).Return(true, nil)
 	q.EXPECT().ListSendMeLinks(gomock.Any(), sqlc.ListSendMeLinksParams{
-		WorkspaceID: workspaceID, ActorID: actorID,
+		WorkspaceID: sendMeNullWorkspace(workspaceID), ActorID: actorID,
 	}).Return([]sqlc.ListSendMeLinksRow{
 		{
-			ID: uuid.New(), WorkspaceID: workspaceID, CreatedBy: uuid.New(),
+			ID: uuid.New(), WorkspaceID: sendMeNullWorkspace(workspaceID), CreatedBy: uuid.New(),
 			DestinationFolder: "/", SharingToken: "active", ExpiresAt: sql.NullTime{Time: future, Valid: true},
 			CreatedAt: now, CreatorEmail: "creator@test", UploadCount: 2, LastUploadedAt: lastUpload,
 		},
 		{
-			ID: uuid.New(), WorkspaceID: workspaceID, CreatedBy: uuid.New(),
+			ID: uuid.New(), WorkspaceID: sendMeNullWorkspace(workspaceID), CreatedBy: uuid.New(),
 			DestinationFolder: "/docs", SharingToken: "expired", ExpiresAt: sql.NullTime{Time: past, Valid: true},
 			CreatedAt: now.Add(-time.Hour), CreatorEmail: "creator@test",
 		},
 		{
-			ID: uuid.New(), WorkspaceID: workspaceID, CreatedBy: uuid.New(),
+			ID: uuid.New(), WorkspaceID: sendMeNullWorkspace(workspaceID), CreatedBy: uuid.New(),
 			DestinationFolder: "/docs", SharingToken: "revoked",
 			ExpiresAt: sql.NullTime{Time: past, Valid: true}, RevokedAt: sql.NullTime{Time: now, Valid: true},
 			CreatedAt: now.Add(-2 * time.Hour), CreatorEmail: "creator@test", UploadCount: 1, LastUploadedAt: lastUpload,
@@ -219,6 +227,9 @@ func TestSendMeService_ListLinks_StatusesAndPermission(t *testing.T) {
 	result, err := svc.ListSendMeLinks(context.Background(), workspaceID, actorID)
 	require.NoError(t, err)
 	require.Len(t, result, 3)
+	assert.Equal(t, "workspace", result[0].Scope)
+	require.NotNil(t, result[0].WorkspaceID)
+	assert.Equal(t, workspaceID, *result[0].WorkspaceID)
 	assert.Equal(t, "active", result[0].Status)
 	assert.Equal(t, int64(2), result[0].UploadCount)
 	require.NotNil(t, result[0].LastUploadedAt)
@@ -247,18 +258,21 @@ func TestSendMeService_RevokeLink(t *testing.T) {
 	q.EXPECT().RevokeSendMeLink(gomock.Any(), sqlc.RevokeSendMeLinkParams{
 		ActorID:     uuid.NullUUID{UUID: actorID, Valid: true},
 		LinkID:      linkID,
-		WorkspaceID: workspaceID,
+		WorkspaceID: sendMeNullWorkspace(workspaceID),
 	}).Return(sqlc.SendMeLink{ID: linkID}, nil)
 	q.EXPECT().GetSendMeLinkByID(gomock.Any(), sqlc.GetSendMeLinkByIDParams{
-		ID: linkID, WorkspaceID: workspaceID,
+		ID: linkID, WorkspaceID: sendMeNullWorkspace(workspaceID),
 	}).Return(sqlc.GetSendMeLinkByIDRow{
-		ID: linkID, WorkspaceID: workspaceID, CreatedBy: uuid.New(),
+		ID: linkID, WorkspaceID: sendMeNullWorkspace(workspaceID), CreatedBy: uuid.New(),
 		DestinationFolder: "/", SharingToken: "token", RevokedAt: sql.NullTime{Time: now, Valid: true},
 		CreatedAt: now.Add(-time.Hour), CreatorEmail: "creator@test", UploadCount: 1, LastUploadedAt: now,
 	}, nil)
 
 	result, err := svc.RevokeSendMeLink(context.Background(), workspaceID, linkID, actorID)
 	require.NoError(t, err)
+	assert.Equal(t, "workspace", result.Scope)
+	require.NotNil(t, result.WorkspaceID)
+	assert.Equal(t, workspaceID, *result.WorkspaceID)
 	assert.Equal(t, "revoked", result.Status)
 	require.NotNil(t, result.RevokedAt)
 	assert.Equal(t, "creator@test", result.CreatedByEmail)
@@ -289,9 +303,9 @@ func TestSendMeService_ListLinkUploads(t *testing.T) {
 	now := time.Now()
 	q.EXPECT().GetWorkspaceSharePermission(gomock.Any(), gomock.Any()).Return(true, nil)
 	q.EXPECT().GetSendMeLinkByID(gomock.Any(), sqlc.GetSendMeLinkByIDParams{
-		ID: linkID, WorkspaceID: workspaceID,
-	}).Return(sqlc.GetSendMeLinkByIDRow{ID: linkID, WorkspaceID: workspaceID}, nil)
-	q.EXPECT().ListSendMeLinkUploads(gomock.Any(), linkID).Return([]sqlc.SendMeLinkUpload{
+		ID: linkID, WorkspaceID: sendMeNullWorkspace(workspaceID),
+	}).Return(sqlc.GetSendMeLinkByIDRow{ID: linkID, WorkspaceID: sendMeNullWorkspace(workspaceID)}, nil)
+	q.EXPECT().ListSendMeLinkUploads(gomock.Any(), linkID).Return([]sqlc.ListSendMeLinkUploadsRow{
 		{
 			ID: uploadID, LinkID: linkID,
 			WorkspaceFileID: uuid.NullUUID{UUID: fileID, Valid: true},
@@ -334,13 +348,14 @@ func TestSendMeService_PublicInfoAndTokenStatuses(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		svc, q, _ := newSendMeMockService(ctrl)
 		q.EXPECT().GetSendMeLinkByToken(gomock.Any(), "token").Return(sqlc.GetSendMeLinkByTokenRow{
-			ID: uuid.New(), WorkspaceID: uuid.New(), DestinationFolder: "/Inbox",
+			ID: uuid.New(), WorkspaceID: sendMeNullWorkspace(uuid.New()), DestinationFolder: "/Inbox",
 			SharingToken: "token", ExpiresAt: sql.NullTime{Time: expired, Valid: true},
 			CreatedAt: now, WorkspaceName: "Team", MaxFileSizeBytes: 1234,
 		}, nil)
 		info, err := svc.GetPublicSendMeInfo(context.Background(), "token")
 		require.NoError(t, err)
 		assert.Equal(t, "expired", info.Status)
+		assert.Equal(t, "workspace", info.Scope)
 		assert.Equal(t, "/Inbox", info.DestinationFolder)
 		assert.Equal(t, "Team", info.WorkspaceName)
 		assert.Equal(t, int64(1234), info.MaxFileSizeBytes)
@@ -351,7 +366,7 @@ func TestSendMeService_PublicInfoAndTokenStatuses(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		svc, q, _ := newSendMeMockService(ctrl)
 		q.EXPECT().GetSendMeLinkByToken(gomock.Any(), "token").Return(sqlc.GetSendMeLinkByTokenRow{
-			ID: uuid.New(), WorkspaceID: uuid.New(), DestinationFolder: "/",
+			ID: uuid.New(), WorkspaceID: sendMeNullWorkspace(uuid.New()), DestinationFolder: "/",
 			SharingToken: "token", ExpiresAt: sql.NullTime{Time: expired, Valid: true},
 			RevokedAt: sql.NullTime{Time: now, Valid: true}, CreatedAt: now,
 		}, nil)
@@ -428,10 +443,10 @@ func TestSendMeService_InitUpload_Validation(t *testing.T) {
 		row.MaxFileSizeBytes = 0
 		q.EXPECT().GetSendMeLinkByToken(gomock.Any(), "token").Return(row, nil)
 		q.EXPECT().GetWorkspaceFileByName(gomock.Any(), sqlc.GetWorkspaceFileByNameParams{
-			WorkspaceID: row.WorkspaceID, Path: row.DestinationFolder, FileName: "a.txt",
+			WorkspaceID: row.WorkspaceID.UUID, Path: row.DestinationFolder, FileName: "a.txt",
 		}).Return(sqlc.GetWorkspaceFileByNameRow{ID: uuid.New()}, nil)
 		q.EXPECT().CheckWorkspaceResourceQuota(gomock.Any(), sqlc.CheckWorkspaceResourceQuotaParams{
-			ID: row.WorkspaceID, IncomingFiles: 0, IncomingBytes: 10,
+			ID: row.WorkspaceID.UUID, IncomingFiles: 0, IncomingBytes: 10,
 		}).Return(sqlc.CheckWorkspaceResourceQuotaRow{FilesExceeded: true}, nil)
 		_, err := svc.InitSendMeUpload(context.Background(), "token", SendMeUploadInitInput{FileName: "a.txt", Size: 10})
 		assert.ErrorIs(t, err, ErrWorkspaceFileQuotaExceeded)
@@ -445,7 +460,7 @@ func TestSendMeService_InitUpload_Validation(t *testing.T) {
 		q.EXPECT().GetSendMeLinkByToken(gomock.Any(), "token").Return(row, nil)
 		q.EXPECT().GetWorkspaceFileByName(gomock.Any(), gomock.Any()).Return(sqlc.GetWorkspaceFileByNameRow{}, sql.ErrNoRows)
 		q.EXPECT().CheckWorkspaceResourceQuota(gomock.Any(), sqlc.CheckWorkspaceResourceQuotaParams{
-			ID: row.WorkspaceID, IncomingFiles: 1, IncomingBytes: 10,
+			ID: row.WorkspaceID.UUID, IncomingFiles: 1, IncomingBytes: 10,
 		}).Return(sqlc.CheckWorkspaceResourceQuotaRow{StorageExceeded: true}, nil)
 		_, err := svc.InitSendMeUpload(context.Background(), "token", SendMeUploadInitInput{FileName: "a.txt", Size: 10})
 		assert.ErrorIs(t, err, ErrWorkspaceStorageQuotaExceeded)
@@ -462,10 +477,10 @@ func TestSendMeService_InitUpload_HappyPathAndSessionBinding(t *testing.T) {
 
 	q.EXPECT().GetSendMeLinkByToken(gomock.Any(), "token").Return(link, nil)
 	q.EXPECT().GetWorkspaceFileByName(gomock.Any(), sqlc.GetWorkspaceFileByNameParams{
-		WorkspaceID: link.WorkspaceID, Path: "/Inbox", FileName: "photo.png",
+		WorkspaceID: link.WorkspaceID.UUID, Path: "/Inbox", FileName: "photo.png",
 	}).Return(sqlc.GetWorkspaceFileByNameRow{}, sql.ErrNoRows)
 	q.EXPECT().CheckWorkspaceResourceQuota(gomock.Any(), sqlc.CheckWorkspaceResourceQuotaParams{
-		ID: link.WorkspaceID, IncomingFiles: 1, IncomingBytes: 10,
+		ID: link.WorkspaceID.UUID, IncomingFiles: 1, IncomingBytes: 10,
 	}).Return(sqlc.CheckWorkspaceResourceQuotaRow{}, nil)
 	storage.EXPECT().GetBucketBaseName().Return("workspace-bucket")
 	storageUploadID := "storage-upload-1"
@@ -474,7 +489,7 @@ func TestSendMeService_InitUpload_HappyPathAndSessionBinding(t *testing.T) {
 	q.EXPECT().CreateFileUpload(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, params sqlc.CreateFileUploadParams) (sqlc.FileUpload, error) {
 			assert.Equal(t, link.CreatedBy, params.OwnerID)
-			assert.Equal(t, uuid.NullUUID{UUID: link.WorkspaceID, Valid: true}, params.WorkspaceID)
+			assert.Equal(t, link.WorkspaceID, params.WorkspaceID)
 			assert.Equal(t, "/Inbox", params.Path)
 			assert.Equal(t, "s3", params.StorageBackend)
 			assert.Equal(t, "storage-upload-1", params.StorageUploadID.String)
@@ -546,7 +561,7 @@ func TestSendMeService_UploadPartAndLinkScopedSession(t *testing.T) {
 		q.EXPECT().GetSendMeUploadSession(gomock.Any(), uploadID).Return(sqlc.SendMeUploadSession{UploadID: uploadID, LinkID: link.ID}, nil)
 		q.EXPECT().GetFileUploadById(gomock.Any(), uploadID).Return(sqlc.FileUpload{
 			ID: uploadID, OwnerID: link.CreatedBy,
-			WorkspaceID:     uuid.NullUUID{UUID: link.WorkspaceID, Valid: true},
+			WorkspaceID:     link.WorkspaceID,
 			StorageUploadID: sql.NullString{Valid: true, String: "storage-upload-1"},
 			StorageMapping:  storageMapping, Status: "uploading",
 			FileName: "a.txt", Path: "/Inbox",
@@ -554,7 +569,7 @@ func TestSendMeService_UploadPartAndLinkScopedSession(t *testing.T) {
 		storage.EXPECT().GetBucketBaseName().Return("workspace-bucket")
 		storage.EXPECT().UploadPart(
 			gomock.Any(), "workspace-bucket",
-			workspaceUploadObjectKey(link.WorkspaceID, storageMapping),
+			workspaceUploadObjectKey(link.WorkspaceID.UUID, storageMapping),
 			"storage-upload-1", int32(1), gomock.Any(), int64(4),
 		).Return(&storagetypes.UploadPartResult{
 			PartNumber: 1, Size: 4, StorageMetadata: map[string]any{"etag": "etag-1"},
@@ -664,17 +679,18 @@ func TestSendMeService_CompleteUpload_PublishesVersionAndHistory(t *testing.T) {
 		WithArgs(
 			linkID,
 			uuid.NullUUID{UUID: fileID, Valid: true},
+			sql.NullInt32{},
 			uuid.NullUUID{UUID: uploadID, Valid: true},
 			uuid.NullUUID{UUID: storageMapping, Valid: true},
 			"report.pdf", int64(8),
 		).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "link_id", "workspace_file_id", "file_upload_id", "file_version_id",
-			"file_name", "size", "uploaded_at",
+			"file_name", "size", "uploaded_at", "personal_file_id",
 		}).AddRow(
 			uuid.New(), linkID, uuid.NullUUID{UUID: fileID, Valid: true},
 			uuid.NullUUID{UUID: uploadID, Valid: true}, uuid.NullUUID{UUID: storageMapping, Valid: true},
-			"report.pdf", int64(8), now,
+			"report.pdf", int64(8), now, sql.NullInt32{},
 		))
 	mock.ExpectCommit()
 
@@ -792,19 +808,19 @@ func TestSendMeService_AbortUpload_LinkErrorsAndCleanup(t *testing.T) {
 			UploadID: uploadID, LinkID: link.ID,
 		}, nil)
 		q.EXPECT().GetFileUploadById(gomock.Any(), uploadID).Return(sqlc.FileUpload{
-			ID: uploadID, WorkspaceID: uuid.NullUUID{UUID: link.WorkspaceID, Valid: true},
+			ID: uploadID, WorkspaceID: link.WorkspaceID,
 			StorageUploadID: sql.NullString{Valid: true, String: "storage-upload-1"},
 			StorageMapping:  storageMapping, Status: "uploading",
 		}, nil)
 		q.EXPECT().AbortFileUpload(gomock.Any(), uploadID).Return(sqlc.FileUpload{
-			ID: uploadID, WorkspaceID: uuid.NullUUID{UUID: link.WorkspaceID, Valid: true},
+			ID: uploadID, WorkspaceID: link.WorkspaceID,
 			StorageUploadID: sql.NullString{Valid: true, String: "storage-upload-1"},
 			StorageMapping:  storageMapping, Status: "aborted", UploadedSize: 4,
 		}, nil)
 		storage.EXPECT().GetBucketBaseName().Return("workspace-bucket")
 		storage.EXPECT().AbortMultipartUpload(
 			gomock.Any(), "workspace-bucket",
-			workspaceUploadObjectKey(link.WorkspaceID, storageMapping), "storage-upload-1",
+			workspaceUploadObjectKey(link.WorkspaceID.UUID, storageMapping), "storage-upload-1",
 		).Return(nil)
 		q.EXPECT().DeleteFileUploadPartsByUploadID(gomock.Any(), uploadID).Return(nil)
 
@@ -893,17 +909,18 @@ func TestSendMeService_CompleteUpload_ExistingFileCreatesNewVersion(t *testing.T
 		WithArgs(
 			linkID,
 			uuid.NullUUID{UUID: fileID, Valid: true},
+			sql.NullInt32{},
 			uuid.NullUUID{UUID: uploadID, Valid: true},
 			uuid.NullUUID{UUID: storageMapping, Valid: true},
 			"report.pdf", int64(8),
 		).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "link_id", "workspace_file_id", "file_upload_id", "file_version_id",
-			"file_name", "size", "uploaded_at",
+			"file_name", "size", "uploaded_at", "personal_file_id",
 		}).AddRow(
 			uuid.New(), linkID, uuid.NullUUID{UUID: fileID, Valid: true},
 			uuid.NullUUID{UUID: uploadID, Valid: true}, uuid.NullUUID{UUID: storageMapping, Valid: true},
-			"report.pdf", int64(8), now,
+			"report.pdf", int64(8), now, sql.NullInt32{},
 		))
 	mock.ExpectCommit()
 

@@ -1545,6 +1545,8 @@ components:
                 revoked_at:
                     nullable: true
                     type: string
+                scope:
+                    type: string
                 sharing_link:
                     type: string
                 sharing_token:
@@ -1566,6 +1568,8 @@ components:
                     type: string
                 link_id:
                     type: string
+                personal_file_id:
+                    type: integer
                 size:
                     type: integer
                 uploaded_at:
@@ -1582,6 +1586,8 @@ components:
                     type: string
                 max_file_size_bytes:
                     type: integer
+                scope:
+                    type: string
                 status:
                     type: string
                 workspace_name:
@@ -3541,6 +3547,145 @@ paths:
             summary: Move folder
             tags:
                 - Files
+    /api/send-me-links:
+        get:
+            description: Lists active, expired, and revoked personal send-me links owned by the authenticated user.
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List personal send-me links
+            tags:
+                - Send-Me Links
+        post:
+            description: Creates a shareable upload-only link into the authenticated user's personal storage destination folder.
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SendMeLinkCreateRequest'
+                description: Send-me link creation request
+                required: true
+                x-originalParamName: request
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: Created
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Create personal send-me link
+            tags:
+                - Send-Me Links
+    /api/send-me-links/{link_id}/revoke:
+        post:
+            description: Revokes an active personal send-me link owned by the authenticated user.
+            parameters:
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Revoke personal send-me link
+            tags:
+                - Send-Me Links
+    /api/send-me-links/{link_id}/uploads:
+        get:
+            description: Returns completed uploads for a caller-owned personal send-me link, newest first.
+            parameters:
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkUploadResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List personal send-me link uploads
+            tags:
+                - Send-Me Links
     /api/send-me/{token}/uploads:
         post:
             description: Creates a resumable multipart upload through an active send-me link. The link destination folder is always used.
@@ -3663,7 +3808,7 @@ paths:
                 - Send-Me Links
     /api/send-me/{token}/uploads/{upload_id}/complete:
         post:
-            description: Finalizes a send-me multipart upload, publishes a workspace file version in the link destination folder, and records upload history.
+            description: Finalizes a send-me multipart upload, publishes a file version in the link destination folder (workspace or personal storage), and records upload history.
             parameters:
                 - description: Send-me link token
                   in: path
@@ -3789,7 +3934,7 @@ paths:
                 - Send-Me Links
     /api/send-me/info/{token}:
         get:
-            description: Returns upload-link status and destination metadata without authentication. Never exposes workspace files or members.
+            description: Returns upload-link status, scope, and destination metadata without authentication. Never exposes files or members.
             parameters:
                 - description: Send-me link token
                   in: path

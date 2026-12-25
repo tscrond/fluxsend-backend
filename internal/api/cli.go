@@ -113,6 +113,10 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	r.Get("/folders", applyRouteMiddleware(s.getFolders, privateRead).ServeHTTP)
 	r.Delete("/folders", applyRouteMiddleware(s.deleteFolder, privateDelete).ServeHTTP)
 	r.Handle("/folders/move", applyRouteMiddleware(s.moveFolder, privateWrite))
+	r.Method(http.MethodPost, "/send-me-links", applyRouteMiddleware(s.createPersonalSendMeLink, privateShare))
+	r.Method(http.MethodGet, "/send-me-links", applyRouteMiddleware(s.listPersonalSendMeLinks, privateRead))
+	r.Method(http.MethodPost, "/send-me-links/{link_id}/revoke", applyRouteMiddleware(s.revokePersonalSendMeLink, privateShare))
+	r.Method(http.MethodGet, "/send-me-links/{link_id}/uploads", applyRouteMiddleware(s.listPersonalSendMeLinkUploads, privateRead))
 }
 
 func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {

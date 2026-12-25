@@ -224,7 +224,7 @@ type PlanFeature struct {
 
 type SendMeLink struct {
 	ID                uuid.UUID     `json:"id"`
-	WorkspaceID       uuid.UUID     `json:"workspace_id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
 	CreatedBy         uuid.UUID     `json:"created_by"`
 	DestinationFolder string        `json:"destination_folder"`
 	SharingToken      string        `json:"sharing_token"`
@@ -243,6 +243,7 @@ type SendMeLinkUpload struct {
 	FileName        string        `json:"file_name"`
 	Size            int64         `json:"size"`
 	UploadedAt      time.Time     `json:"uploaded_at"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
 }
 
 type SendMeUploadSession struct {

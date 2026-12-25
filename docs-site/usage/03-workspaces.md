@@ -43,16 +43,27 @@ Workspace API keys need `workspaces:shares:read` to list, `workspaces:shares:wri
 
 # Send-me links
 
-Send-me links are workspace-scoped, upload-only public links. Anyone holding an active link token can upload files without signing in; recipients can never browse, preview, or download workspace files or members. Links are associated with their creator, a unique unguessable token, and a canonical destination folder. Public links use the `/send/{token}` namespace.
+Send-me links are upload-only public links scoped either to a workspace folder or to the creator's personal storage (My Files). Anyone holding an active link token can upload without signing in; recipients can never browse, preview, or download files or workspace members. Links are associated with their creator, a unique unguessable token, and a canonical destination folder. Public links use the `/send/{token}` namespace.
 
-## Manage links
+Every link result includes `scope` (`"workspace"` or `"personal"`). Workspace links include their `workspace_id`; personal links omit `workspace_id`.
 
-All management routes require workspace share capability and are denied with `403` for other members.
+## Manage workspace links
+
+All workspace management routes require workspace share capability and are denied with `403` for other members. Existing workspace payloads are unchanged apart from the added `scope` field.
 
 - Create: `POST /api/workspaces/{workspace_id}/send-me-links` with `{"destination_folder":"/Inbox","duration":"24h"}`. Both fields are optional; the folder defaults to `/` and an omitted or empty duration never expires. Invalid folders return `400 invalid_destination_folder`; invalid or negative durations return `400 invalid_duration`.
 - List: `GET /api/workspaces/{workspace_id}/send-me-links` returns active, expired, and revoked links newest first, including `status`, creator email, `upload_count`, and `last_uploaded_at`.
 - Revoke: `POST /api/workspaces/{workspace_id}/send-me-links/{link_id}/revoke` sets `revoked_at` and returns the link with `status: "revoked"`. Missing, other-workspace, or already-revoked links return `404 send_me_link_not_found`.
 - Upload history: `GET /api/workspaces/{workspace_id}/send-me-links/{link_id}/uploads` returns completed uploads newest first.
+
+## Manage personal links
+
+Personal management routes require authentication and are owner-scoped: a user can only list, revoke, or read upload history for their own personal links.
+
+- Create: `POST /api/send-me-links` with the same optional body as workspace links (`destination_folder`, `duration`). The folder must be a canonical personal folder path (`/` or a leading-slash path without a trailing slash) and defaults to `/`; an omitted or empty duration never expires. Invalid folders return `400 invalid_destination_folder`; invalid or negative durations return `400 invalid_duration`.
+- List: `GET /api/send-me-links` returns the caller's active, expired, and revoked personal links newest first, including `status`, creator email, `upload_count`, and `last_uploaded_at`.
+- Revoke: `POST /api/send-me-links/{link_id}/revoke` sets `revoked_at` and returns the link with `status: "revoked"`. Missing links, links owned by another user, workspace links, or already-revoked links return `404 send_me_link_not_found`.
+- Upload history: `GET /api/send-me-links/{link_id}/uploads` returns caller-owned personal uploads newest first. Each entry includes `personal_file_id` (and omits `workspace_file_id`).
 
 `status` is derived as `revoked` when `revoked_at` is set, otherwise `expired` when `expires_at` is in the past, otherwise `active`.
 
@@ -60,12 +71,12 @@ All management routes require workspace share capability and are denied with `40
 
 No authentication is required for these routes:
 
-- Metadata: `GET /api/send-me/info/{token}` returns `status`, `destination_folder`, `workspace_name`, optional `expires_at`, and the owner workspace plan's `max_file_size_bytes` (`0` means unlimited). Unknown tokens return `404 send_me_link_not_found`.
+- Metadata: `GET /api/send-me/info/{token}` returns `status`, `scope`, `destination_folder`, `workspace_name`, optional `expires_at`, and `max_file_size_bytes` (`0` means unlimited). Workspace links report the workspace name and workspace owner plan limit; personal links report an empty `workspace_name`, their canonical personal destination folder, and the link creator's personal plan limit. Unknown tokens return `404 send_me_link_not_found`.
 - Initialize: `POST /api/send-me/{token}/uploads` with `{"filename":"report.pdf","size":104857600,"content_type":"application/pdf"}`. Any `folder` field is ignored; files always go to the link destination folder.
 - Upload parts: `POST` or `PUT /api/send-me/{token}/uploads/{upload_id}/parts/{part_id}` with raw chunk bytes and `Content-Length`.
 - Complete: `POST /api/send-me/{token}/uploads/{upload_id}/complete`.
 - Abort: `DELETE /api/send-me/{token}/uploads/{upload_id}`.
 
-Expired tokens return `410 send_me_link_expired`; revoked tokens return `410 send_me_link_revoked` on every upload step. Uploads enforce safe single-segment filenames (`400 invalid_file_name`), positive sizes (`400 invalid_file_size`), the owner plan's per-file limit (`413 file_too_large`), and workspace file-count and storage quotas (`429 exceeded_plan_limits`).
+Expired tokens return `410 send_me_link_expired`; revoked tokens return `410 send_me_link_revoked` on every upload step. Uploads enforce safe single-segment filenames (`400 invalid_file_name`), positive sizes (`400 invalid_file_size`), the link plan's per-file limit (`413 file_too_large`), and quotas (`429 exceeded_plan_limits`). Workspace links enforce workspace file-count and storage quotas. Personal links enforce the creator's personal plan file-count, storage, and daily-upload quotas, and personal buckets use the creator's storage bucket.
 
-Completed uploads are stored in the destination workspace folder, appear in the workspace file browser, and create a new version when a file with the same name already exists there. Each completion is recorded in the link's upload history with its timestamp, workspace file, and version.
+Completed workspace uploads are stored in the destination workspace folder, appear in the workspace file browser, and create a new version when a file with the same name already exists there. Completed personal uploads are stored under the destination folder in the creator's personal storage (for example `/Inbox/report.pdf` appears in My Files under `Inbox`), create a new personal file version when a file with the same name already exists, and remain manageable by the owner. Each completion is recorded in the link's upload history with its timestamp, file identifier, and version; personal history entries reference `personal_file_id` instead of a workspace file.

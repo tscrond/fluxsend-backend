@@ -26,11 +26,11 @@ RETURNING id, workspace_id, created_by, destination_folder, sharing_token, expir
 `
 
 type CreateSendMeLinkParams struct {
-	WorkspaceID       uuid.UUID    `json:"workspace_id"`
-	CreatedBy         uuid.UUID    `json:"created_by"`
-	DestinationFolder string       `json:"destination_folder"`
-	SharingToken      string       `json:"sharing_token"`
-	ExpiresAt         sql.NullTime `json:"expires_at"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
+	CreatedBy         uuid.UUID     `json:"created_by"`
+	DestinationFolder string        `json:"destination_folder"`
+	SharingToken      string        `json:"sharing_token"`
+	ExpiresAt         sql.NullTime  `json:"expires_at"`
 }
 
 func (q *Queries) CreateSendMeLink(ctx context.Context, arg CreateSendMeLinkParams) (SendMeLink, error) {
@@ -77,6 +77,75 @@ func (q *Queries) CreateSendMeUploadSession(ctx context.Context, arg CreateSendM
 	return i, err
 }
 
+const getPersonalSendMeLinkByID = `-- name: GetPersonalSendMeLinkByID :one
+SELECT
+  l.id,
+  l.workspace_id,
+  l.created_by,
+  l.destination_folder,
+  l.sharing_token,
+  l.expires_at,
+  l.revoked_at,
+  l.revoked_by,
+  l.created_at,
+  COALESCE(creator.user_email, '')::TEXT AS creator_email,
+  (
+    SELECT COUNT(*)::BIGINT
+    FROM send_me_link_uploads u
+    WHERE u.link_id = l.id
+  ) AS upload_count,
+  (
+    SELECT COALESCE(MAX(u.uploaded_at), '1970-01-01T00:00:00Z'::TIMESTAMPTZ)::TIMESTAMPTZ
+    FROM send_me_link_uploads u
+    WHERE u.link_id = l.id
+  ) AS last_uploaded_at
+FROM send_me_links l
+LEFT JOIN users creator ON creator.id = l.created_by
+WHERE l.id = $1
+  AND l.workspace_id IS NULL
+  AND l.created_by = $2
+`
+
+type GetPersonalSendMeLinkByIDParams struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedBy uuid.UUID `json:"created_by"`
+}
+
+type GetPersonalSendMeLinkByIDRow struct {
+	ID                uuid.UUID     `json:"id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
+	CreatedBy         uuid.UUID     `json:"created_by"`
+	DestinationFolder string        `json:"destination_folder"`
+	SharingToken      string        `json:"sharing_token"`
+	ExpiresAt         sql.NullTime  `json:"expires_at"`
+	RevokedAt         sql.NullTime  `json:"revoked_at"`
+	RevokedBy         uuid.NullUUID `json:"revoked_by"`
+	CreatedAt         time.Time     `json:"created_at"`
+	CreatorEmail      string        `json:"creator_email"`
+	UploadCount       int64         `json:"upload_count"`
+	LastUploadedAt    time.Time     `json:"last_uploaded_at"`
+}
+
+func (q *Queries) GetPersonalSendMeLinkByID(ctx context.Context, arg GetPersonalSendMeLinkByIDParams) (GetPersonalSendMeLinkByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getPersonalSendMeLinkByID, arg.ID, arg.CreatedBy)
+	var i GetPersonalSendMeLinkByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CreatedBy,
+		&i.DestinationFolder,
+		&i.SharingToken,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedBy,
+		&i.CreatedAt,
+		&i.CreatorEmail,
+		&i.UploadCount,
+		&i.LastUploadedAt,
+	)
+	return i, err
+}
+
 const getSendMeLinkByID = `-- name: GetSendMeLinkByID :one
 SELECT
   l.id,
@@ -106,13 +175,13 @@ WHERE l.id = $1
 `
 
 type GetSendMeLinkByIDParams struct {
-	ID          uuid.UUID `json:"id"`
-	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID          uuid.UUID     `json:"id"`
+	WorkspaceID uuid.NullUUID `json:"workspace_id"`
 }
 
 type GetSendMeLinkByIDRow struct {
 	ID                uuid.UUID     `json:"id"`
-	WorkspaceID       uuid.UUID     `json:"workspace_id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
 	CreatedBy         uuid.UUID     `json:"created_by"`
 	DestinationFolder string        `json:"destination_folder"`
 	SharingToken      string        `json:"sharing_token"`
@@ -156,18 +225,20 @@ SELECT
   l.revoked_at,
   l.revoked_by,
   l.created_at,
-  w.name AS workspace_name,
-  COALESCE(p.max_file_size_bytes, 0)::BIGINT AS max_file_size_bytes
+  COALESCE(w.name, '')::TEXT AS workspace_name,
+  COALESCE(wp.max_file_size_bytes, cp.max_file_size_bytes, 0)::BIGINT AS max_file_size_bytes
 FROM send_me_links l
-JOIN workspaces w ON w.id = l.workspace_id
+LEFT JOIN workspaces w ON w.id = l.workspace_id
 LEFT JOIN users owner ON owner.id = w.owner_id
-LEFT JOIN plans p ON p.id = owner.plan_id
+LEFT JOIN plans wp ON wp.id = owner.plan_id
+LEFT JOIN users creator ON creator.id = l.created_by
+LEFT JOIN plans cp ON cp.id = creator.plan_id
 WHERE l.sharing_token = $1
 `
 
 type GetSendMeLinkByTokenRow struct {
 	ID                uuid.UUID     `json:"id"`
-	WorkspaceID       uuid.UUID     `json:"workspace_id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
 	CreatedBy         uuid.UUID     `json:"created_by"`
 	DestinationFolder string        `json:"destination_folder"`
 	SharingToken      string        `json:"sharing_token"`
@@ -215,18 +286,20 @@ const insertSendMeLinkUpload = `-- name: InsertSendMeLinkUpload :one
 INSERT INTO send_me_link_uploads (
   link_id,
   workspace_file_id,
+  personal_file_id,
   file_upload_id,
   file_version_id,
   file_name,
   size
 )
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, link_id, workspace_file_id, file_upload_id, file_version_id, file_name, size, uploaded_at
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, link_id, workspace_file_id, file_upload_id, file_version_id, file_name, size, uploaded_at, personal_file_id
 `
 
 type InsertSendMeLinkUploadParams struct {
 	LinkID          uuid.UUID     `json:"link_id"`
 	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
 	FileUploadID    uuid.NullUUID `json:"file_upload_id"`
 	FileVersionID   uuid.NullUUID `json:"file_version_id"`
 	FileName        string        `json:"file_name"`
@@ -237,6 +310,7 @@ func (q *Queries) InsertSendMeLinkUpload(ctx context.Context, arg InsertSendMeLi
 	row := q.db.QueryRowContext(ctx, insertSendMeLinkUpload,
 		arg.LinkID,
 		arg.WorkspaceFileID,
+		arg.PersonalFileID,
 		arg.FileUploadID,
 		arg.FileVersionID,
 		arg.FileName,
@@ -252,8 +326,83 @@ func (q *Queries) InsertSendMeLinkUpload(ctx context.Context, arg InsertSendMeLi
 		&i.FileName,
 		&i.Size,
 		&i.UploadedAt,
+		&i.PersonalFileID,
 	)
 	return i, err
+}
+
+const listPersonalSendMeLinks = `-- name: ListPersonalSendMeLinks :many
+SELECT
+  l.id,
+  l.workspace_id,
+  l.created_by,
+  l.destination_folder,
+  l.sharing_token,
+  l.expires_at,
+  l.revoked_at,
+  l.revoked_by,
+  l.created_at,
+  COALESCE(creator.user_email, '')::TEXT AS creator_email,
+  COUNT(u.id)::BIGINT AS upload_count,
+  COALESCE(MAX(u.uploaded_at), '1970-01-01T00:00:00Z'::TIMESTAMPTZ)::TIMESTAMPTZ AS last_uploaded_at
+FROM send_me_links l
+LEFT JOIN users creator ON creator.id = l.created_by
+LEFT JOIN send_me_link_uploads u ON u.link_id = l.id
+WHERE l.workspace_id IS NULL
+  AND l.created_by = $1
+GROUP BY l.id, creator.user_email
+ORDER BY l.created_at DESC, l.id DESC
+`
+
+type ListPersonalSendMeLinksRow struct {
+	ID                uuid.UUID     `json:"id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
+	CreatedBy         uuid.UUID     `json:"created_by"`
+	DestinationFolder string        `json:"destination_folder"`
+	SharingToken      string        `json:"sharing_token"`
+	ExpiresAt         sql.NullTime  `json:"expires_at"`
+	RevokedAt         sql.NullTime  `json:"revoked_at"`
+	RevokedBy         uuid.NullUUID `json:"revoked_by"`
+	CreatedAt         time.Time     `json:"created_at"`
+	CreatorEmail      string        `json:"creator_email"`
+	UploadCount       int64         `json:"upload_count"`
+	LastUploadedAt    time.Time     `json:"last_uploaded_at"`
+}
+
+func (q *Queries) ListPersonalSendMeLinks(ctx context.Context, createdBy uuid.UUID) ([]ListPersonalSendMeLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonalSendMeLinks, createdBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonalSendMeLinksRow
+	for rows.Next() {
+		var i ListPersonalSendMeLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CreatedBy,
+			&i.DestinationFolder,
+			&i.SharingToken,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.RevokedBy,
+			&i.CreatedAt,
+			&i.CreatorEmail,
+			&i.UploadCount,
+			&i.LastUploadedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSendMeLinkUploads = `-- name: ListSendMeLinkUploads :many
@@ -261,6 +410,7 @@ SELECT
   id,
   link_id,
   workspace_file_id,
+  personal_file_id,
   file_upload_id,
   file_version_id,
   file_name,
@@ -271,19 +421,32 @@ WHERE link_id = $1
 ORDER BY uploaded_at DESC, id DESC
 `
 
-func (q *Queries) ListSendMeLinkUploads(ctx context.Context, linkID uuid.UUID) ([]SendMeLinkUpload, error) {
+type ListSendMeLinkUploadsRow struct {
+	ID              uuid.UUID     `json:"id"`
+	LinkID          uuid.UUID     `json:"link_id"`
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
+	FileUploadID    uuid.NullUUID `json:"file_upload_id"`
+	FileVersionID   uuid.NullUUID `json:"file_version_id"`
+	FileName        string        `json:"file_name"`
+	Size            int64         `json:"size"`
+	UploadedAt      time.Time     `json:"uploaded_at"`
+}
+
+func (q *Queries) ListSendMeLinkUploads(ctx context.Context, linkID uuid.UUID) ([]ListSendMeLinkUploadsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSendMeLinkUploads, linkID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SendMeLinkUpload
+	var items []ListSendMeLinkUploadsRow
 	for rows.Next() {
-		var i SendMeLinkUpload
+		var i ListSendMeLinkUploadsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LinkID,
 			&i.WorkspaceFileID,
+			&i.PersonalFileID,
 			&i.FileUploadID,
 			&i.FileVersionID,
 			&i.FileName,
@@ -336,13 +499,13 @@ ORDER BY l.created_at DESC, l.id DESC
 `
 
 type ListSendMeLinksParams struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	ActorID     uuid.UUID `json:"actor_id"`
+	WorkspaceID uuid.NullUUID `json:"workspace_id"`
+	ActorID     uuid.UUID     `json:"actor_id"`
 }
 
 type ListSendMeLinksRow struct {
 	ID                uuid.UUID     `json:"id"`
-	WorkspaceID       uuid.UUID     `json:"workspace_id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
 	CreatedBy         uuid.UUID     `json:"created_by"`
 	DestinationFolder string        `json:"destination_folder"`
 	SharingToken      string        `json:"sharing_token"`
@@ -391,6 +554,40 @@ func (q *Queries) ListSendMeLinks(ctx context.Context, arg ListSendMeLinksParams
 	return items, nil
 }
 
+const revokePersonalSendMeLink = `-- name: RevokePersonalSendMeLink :one
+UPDATE send_me_links l
+SET revoked_at = NOW(),
+    revoked_by = $1
+WHERE l.id = $2
+  AND l.workspace_id IS NULL
+  AND l.created_by = $1
+  AND l.revoked_at IS NULL
+RETURNING l.id, l.workspace_id, l.created_by, l.destination_folder, l.sharing_token,
+          l.expires_at, l.revoked_at, l.revoked_by, l.created_at
+`
+
+type RevokePersonalSendMeLinkParams struct {
+	ActorID uuid.NullUUID `json:"actor_id"`
+	LinkID  uuid.UUID     `json:"link_id"`
+}
+
+func (q *Queries) RevokePersonalSendMeLink(ctx context.Context, arg RevokePersonalSendMeLinkParams) (SendMeLink, error) {
+	row := q.db.QueryRowContext(ctx, revokePersonalSendMeLink, arg.ActorID, arg.LinkID)
+	var i SendMeLink
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CreatedBy,
+		&i.DestinationFolder,
+		&i.SharingToken,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const revokeSendMeLink = `-- name: RevokeSendMeLink :one
 UPDATE send_me_links l
 SET revoked_at = NOW(),
@@ -412,7 +609,7 @@ RETURNING l.id, l.workspace_id, l.created_by, l.destination_folder, l.sharing_to
 type RevokeSendMeLinkParams struct {
 	ActorID     uuid.NullUUID `json:"actor_id"`
 	LinkID      uuid.UUID     `json:"link_id"`
-	WorkspaceID uuid.UUID     `json:"workspace_id"`
+	WorkspaceID uuid.NullUUID `json:"workspace_id"`
 }
 
 func (q *Queries) RevokeSendMeLink(ctx context.Context, arg RevokeSendMeLinkParams) (SendMeLink, error) {

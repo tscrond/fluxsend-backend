@@ -33,6 +33,12 @@ func writeSendMeLinkError(w http.ResponseWriter, err error) bool {
 func writeSendMeQuotaResponse(w http.ResponseWriter, err error) bool {
 	var msg string
 	switch {
+	case errors.Is(err, service.ErrFileQuotaExceeded):
+		msg = "You have reached the maximum number of files for your plan"
+	case errors.Is(err, service.ErrStorageQuotaExceeded):
+		msg = "You have reached the maximum storage quota for your plan"
+	case errors.Is(err, service.ErrDailyUploadQuotaExceeded):
+		msg = "You have reached the maximum number of daily uploads for your plan"
 	case errors.Is(err, service.ErrWorkspaceFileQuotaExceeded):
 		msg = "This workspace has reached the maximum number of files for your plan"
 	case errors.Is(err, service.ErrWorkspaceStorageQuotaExceeded):
@@ -245,9 +251,170 @@ func (s *CoreHandlers) listSendMeLinkUploads(w http.ResponseWriter, r *http.Requ
 	pkg.WriteJSONResponse(w, http.StatusOK, "ok", results)
 }
 
+// createPersonalSendMeLink creates a personal-storage public upload link.
+// @Summary Create personal send-me link
+// @Description Creates a shareable upload-only link into the authenticated user's personal storage destination folder.
+// @Tags Send-Me Links
+// @Accept json
+// @Produce json
+// @Param request body SendMeLinkCreateRequest true "Send-me link creation request"
+// @Success 201 {object} APIResponse[service.SendMeLinkResult]
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/send-me-links [post]
+func (s *CoreHandlers) createPersonalSendMeLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		pkg.WriteJSONResponse(w, http.StatusMethodNotAllowed, "", "method_not_allowed")
+		return
+	}
+	authUser, ok := parseAuthorizedUserWithPlan(r)
+	if !ok {
+		pkg.WriteJSONResponse(w, http.StatusUnauthorized, "", "unauthorized")
+		return
+	}
+	actorID, err := uuid.Parse(authUser.UserID)
+	if err != nil {
+		pkg.WriteJSONResponse(w, http.StatusUnauthorized, "", "unauthorized")
+		return
+	}
+	var body SendMeLinkCreateRequest
+	defer r.Body.Close()
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_json")
+		return
+	}
+	result, err := s.sendMe.CreatePersonalSendMeLink(
+		r.Context(),
+		actorID,
+		authUser.Email,
+		body.DestinationFolder,
+		body.Duration,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrSendMeLinkInvalidDestinationFolder):
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "invalid_destination_folder", "")
+		case errors.Is(err, service.ErrSendMeLinkInvalidDuration):
+			pkg.WriteJSONResponse(w, http.StatusBadRequest, "invalid_duration", "")
+		default:
+			logger.FromContext(r.Context()).Errorw("creating personal send-me link", "error", err)
+			pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
+		}
+		return
+	}
+	pkg.WriteJSONResponse(w, http.StatusCreated, "send_me_link_created", result)
+}
+
+// listPersonalSendMeLinks lists all personal send-me links for the caller.
+// @Summary List personal send-me links
+// @Description Lists active, expired, and revoked personal send-me links owned by the authenticated user.
+// @Tags Send-Me Links
+// @Produce json
+// @Success 200 {object} APIResponse[[]service.SendMeLinkResult]
+// @Failure 401 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/send-me-links [get]
+func (s *CoreHandlers) listPersonalSendMeLinks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		pkg.WriteJSONResponse(w, http.StatusMethodNotAllowed, "", "method_not_allowed")
+		return
+	}
+	_, actorID, ok := parseAuthorizedUserUUID(r)
+	if !ok {
+		pkg.WriteJSONResponse(w, http.StatusUnauthorized, "", "unauthorized")
+		return
+	}
+	results, err := s.sendMe.ListPersonalSendMeLinks(r.Context(), actorID)
+	if err != nil {
+		logger.FromContext(r.Context()).Errorw("listing personal send-me links", "error", err)
+		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
+		return
+	}
+	pkg.WriteJSONResponse(w, http.StatusOK, "ok", results)
+}
+
+// revokePersonalSendMeLink revokes an active personal send-me link.
+// @Summary Revoke personal send-me link
+// @Description Revokes an active personal send-me link owned by the authenticated user.
+// @Tags Send-Me Links
+// @Produce json
+// @Param link_id path string true "Send-me link ID"
+// @Success 200 {object} APIResponse[service.SendMeLinkResult]
+// @Failure 401 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/send-me-links/{link_id}/revoke [post]
+func (s *CoreHandlers) revokePersonalSendMeLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		pkg.WriteJSONResponse(w, http.StatusMethodNotAllowed, "", "method_not_allowed")
+		return
+	}
+	_, actorID, ok := parseAuthorizedUserUUID(r)
+	if !ok {
+		pkg.WriteJSONResponse(w, http.StatusUnauthorized, "", "unauthorized")
+		return
+	}
+	linkID, err := uuid.Parse(chi.URLParam(r, "link_id"))
+	if err != nil {
+		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_link_id")
+		return
+	}
+	result, err := s.sendMe.RevokePersonalSendMeLink(r.Context(), linkID, actorID)
+	if err != nil {
+		if errors.Is(err, service.ErrSendMeLinkNotFound) {
+			pkg.WriteJSONResponse(w, http.StatusNotFound, "send_me_link_not_found", "")
+			return
+		}
+		logger.FromContext(r.Context()).Errorw("revoking personal send-me link", "error", err)
+		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
+		return
+	}
+	pkg.WriteJSONResponse(w, http.StatusOK, "send_me_link_revoked", result)
+}
+
+// listPersonalSendMeLinkUploads returns upload history for a personal send-me link.
+// @Summary List personal send-me link uploads
+// @Description Returns completed uploads for a caller-owned personal send-me link, newest first.
+// @Tags Send-Me Links
+// @Produce json
+// @Param link_id path string true "Send-me link ID"
+// @Success 200 {object} APIResponse[[]service.SendMeLinkUploadResult]
+// @Failure 401 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/send-me-links/{link_id}/uploads [get]
+func (s *CoreHandlers) listPersonalSendMeLinkUploads(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		pkg.WriteJSONResponse(w, http.StatusMethodNotAllowed, "", "method_not_allowed")
+		return
+	}
+	_, actorID, ok := parseAuthorizedUserUUID(r)
+	if !ok {
+		pkg.WriteJSONResponse(w, http.StatusUnauthorized, "", "unauthorized")
+		return
+	}
+	linkID, err := uuid.Parse(chi.URLParam(r, "link_id"))
+	if err != nil {
+		pkg.WriteJSONResponse(w, http.StatusBadRequest, "", "invalid_link_id")
+		return
+	}
+	results, err := s.sendMe.ListPersonalSendMeLinkUploads(r.Context(), linkID, actorID)
+	if err != nil {
+		if errors.Is(err, service.ErrSendMeLinkNotFound) {
+			pkg.WriteJSONResponse(w, http.StatusNotFound, "send_me_link_not_found", "")
+			return
+		}
+		logger.FromContext(r.Context()).Errorw("listing personal send-me link uploads", "error", err)
+		pkg.WriteJSONResponse(w, http.StatusInternalServerError, "", "internal_error")
+		return
+	}
+	pkg.WriteJSONResponse(w, http.StatusOK, "ok", results)
+}
+
 // publicSendMeInfo returns public metadata for a send-me link token.
 // @Summary Get public send-me link info
-// @Description Returns upload-link status and destination metadata without authentication. Never exposes workspace files or members.
+// @Description Returns upload-link status, scope, and destination metadata without authentication. Never exposes files or members.
 // @Tags Send-Me Links
 // @Produce json
 // @Param token path string true "Send-me link token"
@@ -389,7 +556,7 @@ func (s *CoreHandlers) publicSendMeUploadPart(w http.ResponseWriter, r *http.Req
 
 // publicSendMeCompleteUpload completes a public send-me multipart upload.
 // @Summary Complete send-me upload
-// @Description Finalizes a send-me multipart upload, publishes a workspace file version in the link destination folder, and records upload history.
+// @Description Finalizes a send-me multipart upload, publishes a file version in the link destination folder (workspace or personal storage), and records upload history.
 // @Tags Send-Me Links
 // @Produce json
 // @Param token path string true "Send-me link token"

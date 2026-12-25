@@ -1916,9 +1916,185 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/send-me-links": {
+            "get": {
+                "description": "Lists active, expired, and revoked personal send-me links owned by the authenticated user.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Send-Me Links"
+                ],
+                "summary": "List personal send-me links",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-array_service_SendMeLinkResult"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Creates a shareable upload-only link into the authenticated user's personal storage destination folder.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Send-Me Links"
+                ],
+                "summary": "Create personal send-me link",
+                "parameters": [
+                    {
+                        "description": "Send-me link creation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.SendMeLinkCreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_SendMeLinkResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/send-me-links/{link_id}/revoke": {
+            "post": {
+                "description": "Revokes an active personal send-me link owned by the authenticated user.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Send-Me Links"
+                ],
+                "summary": "Revoke personal send-me link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send-me link ID",
+                        "name": "link_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_SendMeLinkResult"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/send-me-links/{link_id}/uploads": {
+            "get": {
+                "description": "Returns completed uploads for a caller-owned personal send-me link, newest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Send-Me Links"
+                ],
+                "summary": "List personal send-me link uploads",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send-me link ID",
+                        "name": "link_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-array_service_SendMeLinkUploadResult"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/send-me/info/{token}": {
             "get": {
-                "description": "Returns upload-link status and destination metadata without authentication. Never exposes workspace files or members.",
+                "description": "Returns upload-link status, scope, and destination metadata without authentication. Never exposes files or members.",
                 "produces": [
                     "application/json"
                 ],
@@ -2102,7 +2278,7 @@ const docTemplate = `{
         },
         "/api/send-me/{token}/uploads/{upload_id}/complete": {
             "post": {
-                "description": "Finalizes a send-me multipart upload, publishes a workspace file version in the link destination folder, and records upload history.",
+                "description": "Finalizes a send-me multipart upload, publishes a file version in the link destination folder (workspace or personal storage), and records upload history.",
                 "produces": [
                     "application/json"
                 ],
@@ -7879,6 +8055,9 @@ const docTemplate = `{
                     "type": "string",
                     "x-nullable": true
                 },
+                "scope": {
+                    "type": "string"
+                },
                 "sharing_link": {
                     "type": "string"
                 },
@@ -7911,6 +8090,9 @@ const docTemplate = `{
                 "link_id": {
                     "type": "string"
                 },
+                "personal_file_id": {
+                    "type": "integer"
+                },
                 "size": {
                     "type": "integer"
                 },
@@ -7934,6 +8116,9 @@ const docTemplate = `{
                 },
                 "max_file_size_bytes": {
                     "type": "integer"
+                },
+                "scope": {
+                    "type": "string"
                 },
                 "status": {
                     "type": "string"

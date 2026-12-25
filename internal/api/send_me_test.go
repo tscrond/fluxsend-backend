@@ -29,7 +29,7 @@ func TestSendMeManagementHandlers_CreateListRevokeUploads(t *testing.T) {
 		WorkspaceID: workspaceID, ActorID: actorID, ActorEmail: "owner@example.test",
 		DestinationFolder: "/Inbox", Duration: "24h",
 	}).Return(&service.SendMeLinkResult{
-		ID: linkID, WorkspaceID: workspaceID, CreatedBy: actorID, CreatedByEmail: "owner@example.test",
+		ID: linkID, Scope: "workspace", WorkspaceID: &workspaceID, CreatedBy: actorID, CreatedByEmail: "owner@example.test",
 		DestinationFolder: "/Inbox", SharingToken: "link-token", SharingLink: "https://app.example.test/send/link-token",
 		Status: "active", UploadCount: 0,
 	}, nil)
@@ -38,11 +38,12 @@ func TestSendMeManagementHandlers_CreateListRevokeUploads(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, createRec.Code)
 	assert.Contains(t, createRec.Body.String(), `"sharing_token":"link-token"`)
 	assert.Contains(t, createRec.Body.String(), `"status":"active"`)
+	assert.Contains(t, createRec.Body.String(), `"scope":"workspace"`)
 
 	listReq := workspaceShareRouteRequest(http.MethodGet, "/workspaces", "", map[string]string{"workspace_id": workspaceID.String()})
 	listReq = injectAuth(listReq, "owner@example.test", actorID.String(), defaultPlan(uuid.NewString()))
 	deps.sendMe.EXPECT().ListSendMeLinks(gomock.Any(), workspaceID, actorID).Return([]service.SendMeLinkResult{{
-		ID: linkID, WorkspaceID: workspaceID, Status: "expired", UploadCount: 2,
+		ID: linkID, Scope: "workspace", WorkspaceID: &workspaceID, Status: "expired", UploadCount: 2,
 	}}, nil)
 	listRec := httptest.NewRecorder()
 	srv.listSendMeLinks(listRec, listReq)
@@ -55,7 +56,7 @@ func TestSendMeManagementHandlers_CreateListRevokeUploads(t *testing.T) {
 	})
 	revokeReq = injectAuth(revokeReq, "owner@example.test", actorID.String(), defaultPlan(uuid.NewString()))
 	deps.sendMe.EXPECT().RevokeSendMeLink(gomock.Any(), workspaceID, linkID, actorID).
-		Return(&service.SendMeLinkResult{ID: linkID, WorkspaceID: workspaceID, Status: "revoked"}, nil)
+		Return(&service.SendMeLinkResult{ID: linkID, Scope: "workspace", WorkspaceID: &workspaceID, Status: "revoked"}, nil)
 	revokeRec := httptest.NewRecorder()
 	srv.revokeSendMeLink(revokeRec, revokeReq)
 	assert.Equal(t, http.StatusOK, revokeRec.Code)
@@ -177,11 +178,12 @@ func TestPublicSendMeHandlers_InfoAndUploadFlow(t *testing.T) {
 		srv, deps := newTestServer(ctrl)
 		req := workspaceShareRouteRequest(http.MethodGet, "/send-me/info/token", "", map[string]string{"token": "token"})
 		deps.sendMe.EXPECT().GetPublicSendMeInfo(gomock.Any(), "token").Return(&service.SendMePublicInfo{
-			Status: "active", DestinationFolder: "/Inbox", WorkspaceName: "Team", MaxFileSizeBytes: 1024,
+			Status: "active", Scope: "workspace", DestinationFolder: "/Inbox", WorkspaceName: "Team", MaxFileSizeBytes: 1024,
 		}, nil)
 		rec := httptest.NewRecorder()
 		srv.publicSendMeInfo(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"scope":"workspace"`)
 		assert.Contains(t, rec.Body.String(), `"destination_folder":"/Inbox"`)
 		assert.Contains(t, rec.Body.String(), `"max_file_size_bytes":1024`)
 		assert.NotContains(t, rec.Body.String(), "files")
