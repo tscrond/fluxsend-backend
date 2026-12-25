@@ -881,6 +881,8 @@ definitions:
         example: 550e8400-e29b-41d4-a716-446655440000
         format: uuid
         type: string
+    required:
+    - comment
     type: object
   api.UserBucketResponseData:
     properties:
@@ -1562,8 +1564,10 @@ definitions:
     properties:
       max_file_versions:
         type: integer
+        x-nullable: true
       max_file_versions_override:
         type: integer
+        x-nullable: true
       max_file_versions_override_eligible:
         type: boolean
       max_file_versions_source:
@@ -1572,16 +1576,22 @@ definitions:
         type: string
       plan_max_file_versions:
         type: integer
+        x-nullable: true
       plan_version_retention_days:
         type: integer
+        x-nullable: true
       updated_at:
         type: string
+        x-nullable: true
       updated_by:
         type: string
+        x-nullable: true
       version_retention_days:
         type: integer
+        x-nullable: true
       version_retention_days_override:
         type: integer
+        x-nullable: true
       version_retention_days_override_eligible:
         type: boolean
       version_retention_days_source:

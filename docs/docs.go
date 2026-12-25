@@ -5515,6 +5515,9 @@ const docTemplate = `{
         },
         "api.UpdateFileVersionCommentRequest": {
             "type": "object",
+            "required": [
+                "comment"
+            ],
             "properties": {
                 "comment": {
                     "type": "string",
@@ -6540,10 +6543,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "max_file_versions": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "max_file_versions_override": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "max_file_versions_override_eligible": {
                     "type": "boolean"
@@ -6555,22 +6560,28 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "plan_max_file_versions": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "plan_version_retention_days": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "updated_at": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "updated_by": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "version_retention_days": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "version_retention_days_override": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "version_retention_days_override_eligible": {
                     "type": "boolean"

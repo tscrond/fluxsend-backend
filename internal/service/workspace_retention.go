@@ -28,19 +28,19 @@ type WorkspaceRetentionUpdateRequest struct {
 
 type WorkspaceRetentionResult struct {
 	WorkspaceID                          uuid.UUID  `json:"workspace_id"`
-	MaxFileVersions                      *int64     `json:"max_file_versions"`
+	MaxFileVersions                      *int64     `json:"max_file_versions" extensions:"x-nullable"`
 	MaxFileVersionsSource                string     `json:"max_file_versions_source"`
-	VersionRetentionDays                 *int64     `json:"version_retention_days"`
+	VersionRetentionDays                 *int64     `json:"version_retention_days" extensions:"x-nullable"`
 	VersionRetentionDaysSource           string     `json:"version_retention_days_source"`
-	MaxFileVersionsOverride              *int64     `json:"max_file_versions_override"`
-	VersionRetentionDaysOverride         *int64     `json:"version_retention_days_override"`
-	PlanMaxFileVersions                  *int64     `json:"plan_max_file_versions"`
-	PlanVersionRetentionDays             *int64     `json:"plan_version_retention_days"`
+	MaxFileVersionsOverride              *int64     `json:"max_file_versions_override" extensions:"x-nullable"`
+	VersionRetentionDaysOverride         *int64     `json:"version_retention_days_override" extensions:"x-nullable"`
+	PlanMaxFileVersions                  *int64     `json:"plan_max_file_versions" extensions:"x-nullable"`
+	PlanVersionRetentionDays             *int64     `json:"plan_version_retention_days" extensions:"x-nullable"`
 	MaxFileVersionsOverrideEligible      bool       `json:"max_file_versions_override_eligible"`
 	VersionRetentionDaysOverrideEligible bool       `json:"version_retention_days_override_eligible"`
 	NextEvaluation                       string     `json:"next_evaluation"`
-	UpdatedBy                            *uuid.UUID `json:"updated_by"`
-	UpdatedAt                            *string    `json:"updated_at"`
+	UpdatedBy                            *uuid.UUID `json:"updated_by" extensions:"x-nullable"`
+	UpdatedAt                            *string    `json:"updated_at" extensions:"x-nullable"`
 }
 
 type WorkspaceRetentionService interface {

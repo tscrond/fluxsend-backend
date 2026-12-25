@@ -881,6 +881,8 @@ components:
                     example: 550e8400-e29b-41d4-a716-446655440000
                     format: uuid
                     type: string
+            required:
+                - comment
             type: object
         api.UserBucketResponseData:
             properties:
@@ -1561,8 +1563,10 @@ components:
         service.WorkspaceRetentionResult:
             properties:
                 max_file_versions:
+                    nullable: true
                     type: integer
                 max_file_versions_override:
+                    nullable: true
                     type: integer
                 max_file_versions_override_eligible:
                     type: boolean
@@ -1571,16 +1575,22 @@ components:
                 next_evaluation:
                     type: string
                 plan_max_file_versions:
+                    nullable: true
                     type: integer
                 plan_version_retention_days:
+                    nullable: true
                     type: integer
                 updated_at:
+                    nullable: true
                     type: string
                 updated_by:
+                    nullable: true
                     type: string
                 version_retention_days:
+                    nullable: true
                     type: integer
                 version_retention_days_override:
+                    nullable: true
                     type: integer
                 version_retention_days_override_eligible:
                     type: boolean
