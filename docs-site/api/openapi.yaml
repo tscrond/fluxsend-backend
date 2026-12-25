@@ -768,6 +768,10 @@ components:
                 password:
                     example: share-secret
                     type: string
+                version_id:
+                    example: 550e8400-e29b-41d4-a716-446655440000
+                    format: uuid
+                    type: string
             required:
                 - object
             type: object
@@ -805,6 +809,10 @@ components:
                 send_email:
                     example: true
                     type: boolean
+                version_id:
+                    example: 550e8400-e29b-41d4-a716-446655440000
+                    format: uuid
+                    type: string
             required:
                 - duration
                 - email
@@ -1262,6 +1270,10 @@ components:
             properties:
                 expires_at:
                     type: string
+                pinned_version_id:
+                    type: string
+                pinned_version_number:
+                    type: integer
                 sharing_link:
                     type: string
                 sharing_token:
@@ -1284,6 +1296,10 @@ components:
                     type: string
                 file:
                     type: string
+                pinned_version_id:
+                    type: string
+                pinned_version_number:
+                    type: integer
                 shared_by:
                     type: string
                 shared_for:

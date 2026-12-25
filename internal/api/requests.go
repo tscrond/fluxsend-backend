@@ -30,9 +30,10 @@ type NoteContentRequest struct {
 }
 
 type QuickShareRequest struct {
-	Object   string `json:"object" binding:"required" example:"documents/report.pdf"`
-	Duration string `json:"duration" example:"24h"`
-	Password string `json:"password" example:"share-secret"`
+	Object    string `json:"object" binding:"required" example:"documents/report.pdf"`
+	Duration  string `json:"duration" example:"24h"`
+	Password  string `json:"password" example:"share-secret"`
+	VersionID string `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
 
 type MarkSeenRequest struct {
@@ -45,6 +46,7 @@ type ShareRequest struct {
 	Duration  string   `json:"duration" binding:"required" example:"24h"`
 	Password  string   `json:"password" example:"share-secret"`
 	SendEmail bool     `json:"send_email" example:"true"`
+	VersionID string   `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
 
 type SharePasswordRequest struct {

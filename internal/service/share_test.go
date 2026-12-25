@@ -49,7 +49,7 @@ func TestShareService_GetSharedForUser_HappyPath(t *testing.T) {
 		SharedFor:    sql.NullString{Valid: true, String: "bob@example.com"},
 		SharingToken: "tok123",
 		ExpiresAt:    now,
-		Size:         sql.NullInt64{Valid: true, Int64: 1024},
+		Size:         1024,
 		FileID:       sql.NullInt32{Valid: true, Int32: 1},
 	}}
 	q.EXPECT().GetFilesSharedWithUser(gomock.Any(), sql.NullString{Valid: true, String: "bob@example.com"}).
@@ -451,6 +451,7 @@ func TestShareService_QuickShare_HappyPath(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "shared_by", "shared_for", "sharing_token", "file_id", "created_at", "expires_at",
 			"received_seen_at", "shared_by_user_id", "password_hash", "failed_attempts",
+			"is_version_pinned", "pinned_version_id",
 		}).AddRow(
 			int32(1),
 			sql.NullString{Valid: true, String: "alice@example.com"},
@@ -463,10 +464,12 @@ func TestShareService_QuickShare_HappyPath(t *testing.T) {
 			nil,
 			nil,
 			int32(0),
+			false,
+			nil,
 		))
 	mock.ExpectCommit()
 
-	result, err := svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", "")
+	result, err := svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "generated-token", result.SharingToken)
 	assert.Contains(t, result.SharingLink, "generated-token")
@@ -497,8 +500,89 @@ func TestShareService_QuickShare_RejectsQuota(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(true))
 	mock.ExpectRollback()
 
-	_, err = svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", "")
+	_, err = svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", "", nil)
 	require.ErrorIs(t, err, ErrShareQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestShareService_QuickShare_PinnedVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	svc := newShareTestSvcWithRepository(
+		db,
+		mocks.NewMockObjectStorage(ctrl),
+		mocks.NewMockEmailSender(ctrl),
+	)
+	ownerID := uuid.New()
+	const fileID int32 = 10
+	versionID := uuid.New()
+	now := time.Now()
+	expiresAt := now.Add(time.Hour)
+
+	mock.ExpectQuery("GetFileByOwnerAndName").
+		WithArgs(ownerID, "file.txt").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "md5_checksum", "storage_mapping"}).
+			AddRow(fileID, "file.txt", "logical-checksum", uuid.New()))
+	mock.ExpectQuery("GetPersonalFileVersion").
+		WithArgs(fileID, versionID).
+		WillReturnRows(fileVersionSQLRows(versionID, fileID, 1, uuid.NewString(), 12, "retained-checksum", false, now))
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockUserForUpdate").
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WithArgs(ownerID, int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	mock.ExpectQuery("InsertPinnedPublicShare").
+		WithArgs(
+			sql.NullString{String: "alice@example.com", Valid: true},
+			sql.NullInt32{Int32: fileID, Valid: true},
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uuid.NullUUID{UUID: versionID, Valid: true},
+		).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "shared_by", "shared_for", "sharing_token", "file_id", "created_at", "expires_at",
+			"received_seen_at", "shared_by_user_id", "password_hash", "failed_attempts",
+			"is_version_pinned", "pinned_version_id",
+		}).AddRow(
+			int32(1), sql.NullString{String: "alice@example.com", Valid: true}, nil, "pinned-token",
+			sql.NullInt32{Int32: fileID, Valid: true}, now, expiresAt, nil, nil, nil, int32(0), true, versionID,
+		))
+	mock.ExpectCommit()
+
+	result, err := svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "1h", "", &versionID)
+	require.NoError(t, err)
+	assert.Equal(t, "pinned-token", result.SharingToken)
+	assert.Equal(t, versionID.String(), result.PinnedVersionID)
+	assert.Equal(t, int32(1), result.PinnedVersionNumber)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestShareService_QuickShare_RejectsForeignPinnedVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	ctrl := gomock.NewController(t)
+	svc := newShareTestSvcWithRepository(
+		db,
+		mocks.NewMockObjectStorage(ctrl),
+		mocks.NewMockEmailSender(ctrl),
+	)
+	ownerID := uuid.New()
+	versionID := uuid.New()
+	mock.ExpectQuery("GetFileByOwnerAndName").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "md5_checksum", "storage_mapping"}).
+			AddRow(int32(10), "file.txt", "checksum", uuid.New()))
+	mock.ExpectQuery("GetPersonalFileVersion").
+		WithArgs(int32(10), versionID).
+		WillReturnError(sql.ErrNoRows)
+
+	_, err = svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "1h", "", &versionID)
+	require.ErrorIs(t, err, ErrFileVersionNotFound)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -515,7 +599,7 @@ func TestShareService_QuickShare_PasswordTooLong(t *testing.T) {
 		Return(sqlc.GetFileByOwnerAndNameRow{ID: 1}, nil)
 
 	tooLongPw := string(make([]byte, maxPasswordBytes+1))
-	_, err := svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", tooLongPw)
+	_, err := svc.QuickShare(context.Background(), "alice@example.com", ownerID, "file.txt", "24h", tooLongPw, nil)
 	assert.ErrorIs(t, err, ErrPasswordTooLong)
 }
 
@@ -526,7 +610,7 @@ func TestShareService_QuickShare_InvalidDuration(t *testing.T) {
 	emailSvc := mocks.NewMockEmailSender(ctrl)
 	svc := newShareTestSvc(q, stor, emailSvc)
 
-	_, err := svc.QuickShare(context.Background(), "alice@example.com", uuid.New(), "file.txt", "not-a-duration", "")
+	_, err := svc.QuickShare(context.Background(), "alice@example.com", uuid.New(), "file.txt", "not-a-duration", "", nil)
 	assert.Error(t, err)
 }
 
@@ -569,6 +653,7 @@ func TestShareService_ShareWith_NoEmail(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "shared_by", "shared_for", "sharing_token", "file_id", "created_at", "expires_at",
 			"received_seen_at", "shared_by_user_id", "password_hash", "failed_attempts",
+			"is_version_pinned", "pinned_version_id",
 		}).AddRow(
 			int32(1),
 			sql.NullString{Valid: true, String: "alice@example.com"},
@@ -581,12 +666,14 @@ func TestShareService_ShareWith_NoEmail(t *testing.T) {
 			nil,
 			nil,
 			int32(0),
+			false,
+			nil,
 		))
 	mock.ExpectCommit()
 
 	results, notifStatus, err := svc.ShareWith(
 		context.Background(), "alice@example.com", ownerID, "bob@example.com",
-		[]string{"doc.pdf"}, "1h", "", false,
+		[]string{"doc.pdf"}, "1h", "", false, nil,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "not_sent", notifStatus)
@@ -618,9 +705,73 @@ func TestShareService_ShareWith_BatchExceedsQuotaRollsBack(t *testing.T) {
 
 	_, _, err = svc.ShareWith(
 		context.Background(), "alice@example.com", ownerID, "bob@example.com",
-		[]string{"one.pdf", "two.pdf", "three.pdf"}, "1h", "", false,
+		[]string{"one.pdf", "two.pdf", "three.pdf"}, "1h", "", false, nil,
 	)
 	require.ErrorIs(t, err, ErrShareQuotaExceeded)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestShareService_ShareWith_PasswordPinnedVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	ctrl := gomock.NewController(t)
+	svc := newShareTestSvcWithRepository(
+		db,
+		mocks.NewMockObjectStorage(ctrl),
+		mocks.NewMockEmailSender(ctrl),
+	)
+	ownerID := uuid.New()
+	const fileID int32 = 5
+	versionID := uuid.New()
+	now := time.Now()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("LockUserForUpdate").
+		WithArgs(ownerID).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(ownerID))
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WithArgs(ownerID, int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	mock.ExpectQuery("GetFileByOwnerAndName").
+		WithArgs(ownerID, "doc.pdf").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "md5_checksum", "storage_mapping"}).
+			AddRow(fileID, "doc.pdf", "logical-checksum", uuid.New()))
+	mock.ExpectQuery("GetPersonalFileVersion").
+		WithArgs(fileID, versionID).
+		WillReturnRows(fileVersionSQLRows(versionID, fileID, 2, uuid.NewString(), 20, "retained-checksum", false, now))
+	mock.ExpectQuery("InsertPinnedShareWithPassword").
+		WithArgs(
+			sql.NullString{String: "alice@example.com", Valid: true},
+			sql.NullString{String: "bob@example.com", Valid: true},
+			sql.NullInt32{Int32: fileID, Valid: true},
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uuid.NullUUID{UUID: versionID, Valid: true},
+		).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "shared_by", "shared_for", "sharing_token", "file_id", "created_at", "expires_at",
+			"received_seen_at", "shared_by_user_id", "password_hash", "failed_attempts",
+			"is_version_pinned", "pinned_version_id",
+		}).AddRow(
+			int32(1), sql.NullString{String: "alice@example.com", Valid: true},
+			sql.NullString{String: "bob@example.com", Valid: true}, "pinned-token",
+			sql.NullInt32{Int32: fileID, Valid: true}, now, now.Add(time.Hour),
+			nil, nil, sql.NullString{String: "hash", Valid: true}, int32(0), true, versionID,
+		))
+	mock.ExpectCommit()
+
+	results, status, err := svc.ShareWith(
+		context.Background(), "alice@example.com", ownerID, "bob@example.com",
+		[]string{"doc.pdf"}, "1h", "secret", false, &versionID,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "not_sent", status)
+	require.Len(t, results, 1)
+	assert.Equal(t, "retained-checksum", results[0].Checksum)
+	assert.Equal(t, versionID.String(), results[0].PinnedVersionID)
+	assert.Equal(t, int32(2), results[0].PinnedVersionNumber)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -655,7 +806,7 @@ func TestShareService_ShareWith_InsertFailureRollsBack(t *testing.T) {
 
 	_, _, err = svc.ShareWith(
 		context.Background(), "alice@example.com", ownerID, "bob@example.com",
-		[]string{"doc.pdf"}, "1h", "", false,
+		[]string{"doc.pdf"}, "1h", "", false, nil,
 	)
 	require.ErrorIs(t, err, insertErr)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -671,7 +822,7 @@ func TestShareService_ShareWith_PasswordTooLong(t *testing.T) {
 	tooLongPw := string(make([]byte, maxPasswordBytes+1))
 	_, _, err := svc.ShareWith(
 		context.Background(), "alice@example.com", uuid.New(), "bob@example.com",
-		[]string{"file.txt"}, "1h", tooLongPw, false,
+		[]string{"file.txt"}, "1h", tooLongPw, false, nil,
 	)
 	assert.ErrorIs(t, err, ErrPasswordTooLong)
 }
@@ -685,7 +836,7 @@ func TestShareService_ShareWith_InvalidDuration(t *testing.T) {
 
 	_, _, err := svc.ShareWith(
 		context.Background(), "alice@example.com", uuid.New(), "bob@example.com",
-		[]string{"file.txt"}, "bad-duration", "", false,
+		[]string{"file.txt"}, "bad-duration", "", false, nil,
 	)
 	assert.Error(t, err)
 }

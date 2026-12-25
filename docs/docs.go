@@ -4960,6 +4960,11 @@ const docTemplate = `{
                 "password": {
                     "type": "string",
                     "example": "share-secret"
+                },
+                "version_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
                 }
             }
         },
@@ -5015,6 +5020,11 @@ const docTemplate = `{
                 "send_email": {
                     "type": "boolean",
                     "example": true
+                },
+                "version_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
                 }
             }
         },
@@ -5687,6 +5697,12 @@ const docTemplate = `{
                 "expires_at": {
                     "type": "string"
                 },
+                "pinned_version_id": {
+                    "type": "string"
+                },
+                "pinned_version_number": {
+                    "type": "integer"
+                },
                 "sharing_link": {
                     "type": "string"
                 },
@@ -5720,6 +5736,12 @@ const docTemplate = `{
                 },
                 "file": {
                     "type": "string"
+                },
+                "pinned_version_id": {
+                    "type": "string"
+                },
+                "pinned_version_number": {
+                    "type": "integer"
                 },
                 "shared_by": {
                     "type": "string"

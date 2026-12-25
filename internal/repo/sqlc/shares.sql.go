@@ -45,13 +45,18 @@ func (q *Queries) DeleteShareByToken(ctx context.Context, arg DeleteShareByToken
 const getBucketAndObjectFromToken = `-- name: GetBucketAndObjectFromToken :one
 SELECT
 u.user_bucket,
-f.storage_mapping,
+fv.storage_key::UUID AS storage_mapping,
 f.file_name,
 s.password_hash,
 s.failed_attempts,
 s.shared_by
 FROM shares s
 JOIN files f ON s.file_id = f.id
+JOIN file_versions fv ON fv.personal_file_id = f.id
+  AND (
+    (s.is_version_pinned AND fv.id = s.pinned_version_id)
+    OR (NOT s.is_version_pinned AND fv.is_current)
+  )
 JOIN users u ON f.owner_id = u.id
 WHERE s.sharing_token = $1
 `
@@ -83,9 +88,10 @@ const getBucketObjectAndOwnerFromPrivateToken = `-- name: GetBucketObjectAndOwne
 SELECT
     u.user_bucket AS bucket_name,
     u.id AS owner_id,
-    f.storage_mapping AS object_name,
+    fv.storage_key::UUID AS object_name,
     f.file_name AS file_name
 FROM files f
+JOIN file_versions fv ON fv.personal_file_id = f.id AND fv.is_current
 JOIN users u ON f.owner_id = u.id
 WHERE f.private_download_token = $1
 `
@@ -110,7 +116,7 @@ func (q *Queries) GetBucketObjectAndOwnerFromPrivateToken(ctx context.Context, p
 }
 
 const getExistingPublicShare = `-- name: GetExistingPublicShare :one
-SELECT id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts FROM shares
+SELECT id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id FROM shares
 WHERE shared_by = $1 AND shared_for IS NULL AND file_id = $2 AND expires_at > NOW()
 LIMIT 1
 `
@@ -135,6 +141,8 @@ func (q *Queries) GetExistingPublicShare(ctx context.Context, arg GetExistingPub
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }
@@ -162,10 +170,23 @@ func (q *Queries) GetFileFromPrivateToken(ctx context.Context, privateDownloadTo
 
 const getFilesSharedByUser = `-- name: GetFilesSharedByUser :many
 SELECT
-    f.id, f.file_name, f.file_type, f.size, f.md5_checksum, f.private_download_token, f.owner_id, f.storage_mapping, f.created_at,
-    s.id, s.shared_by, s.shared_for, s.sharing_token, s.file_id, s.created_at, s.expires_at, s.received_seen_at, s.shared_by_user_id, s.password_hash, s.failed_attempts
+    f.id,
+    f.file_name,
+    COALESCE(fv.mime_type, f.file_type) AS file_type,
+    fv.size,
+    COALESCE(NULLIF(fv.checksum, ''), f.md5_checksum) AS md5_checksum,
+    f.private_download_token,
+    f.owner_id,
+    fv.storage_key::UUID AS storage_mapping,
+    f.created_at,
+    s.id, s.shared_by, s.shared_for, s.sharing_token, s.file_id, s.created_at, s.expires_at, s.received_seen_at, s.shared_by_user_id, s.password_hash, s.failed_attempts, s.is_version_pinned, s.pinned_version_id
 FROM shares s
 JOIN files f ON s.file_id = f.id
+JOIN file_versions fv ON fv.personal_file_id = f.id
+  AND (
+    (s.is_version_pinned AND fv.id = s.pinned_version_id)
+    OR (NOT s.is_version_pinned AND fv.is_current)
+  )
 WHERE s.shared_by = $1
 `
 
@@ -173,7 +194,7 @@ type GetFilesSharedByUserRow struct {
 	ID                   int32          `json:"id"`
 	FileName             string         `json:"file_name"`
 	FileType             sql.NullString `json:"file_type"`
-	Size                 sql.NullInt64  `json:"size"`
+	Size                 int64          `json:"size"`
 	Md5Checksum          string         `json:"md5_checksum"`
 	PrivateDownloadToken sql.NullString `json:"private_download_token"`
 	OwnerID              uuid.UUID      `json:"owner_id"`
@@ -190,6 +211,8 @@ type GetFilesSharedByUserRow struct {
 	SharedByUserID       uuid.NullUUID  `json:"shared_by_user_id"`
 	PasswordHash         sql.NullString `json:"password_hash"`
 	FailedAttempts       int32          `json:"failed_attempts"`
+	IsVersionPinned      bool           `json:"is_version_pinned"`
+	PinnedVersionID      uuid.NullUUID  `json:"pinned_version_id"`
 }
 
 func (q *Queries) GetFilesSharedByUser(ctx context.Context, sharedBy sql.NullString) ([]GetFilesSharedByUserRow, error) {
@@ -222,6 +245,8 @@ func (q *Queries) GetFilesSharedByUser(ctx context.Context, sharedBy sql.NullStr
 			&i.SharedByUserID,
 			&i.PasswordHash,
 			&i.FailedAttempts,
+			&i.IsVersionPinned,
+			&i.PinnedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -238,10 +263,23 @@ func (q *Queries) GetFilesSharedByUser(ctx context.Context, sharedBy sql.NullStr
 
 const getFilesSharedWithUser = `-- name: GetFilesSharedWithUser :many
 SELECT
-    f.id, f.file_name, f.file_type, f.size, f.md5_checksum, f.private_download_token, f.owner_id, f.storage_mapping, f.created_at,
-    s.id, s.shared_by, s.shared_for, s.sharing_token, s.file_id, s.created_at, s.expires_at, s.received_seen_at, s.shared_by_user_id, s.password_hash, s.failed_attempts
+    f.id,
+    f.file_name,
+    COALESCE(fv.mime_type, f.file_type) AS file_type,
+    fv.size,
+    COALESCE(NULLIF(fv.checksum, ''), f.md5_checksum) AS md5_checksum,
+    f.private_download_token,
+    f.owner_id,
+    fv.storage_key::UUID AS storage_mapping,
+    f.created_at,
+    s.id, s.shared_by, s.shared_for, s.sharing_token, s.file_id, s.created_at, s.expires_at, s.received_seen_at, s.shared_by_user_id, s.password_hash, s.failed_attempts, s.is_version_pinned, s.pinned_version_id
 FROM shares s
 JOIN files f ON s.file_id = f.id
+JOIN file_versions fv ON fv.personal_file_id = f.id
+  AND (
+    (s.is_version_pinned AND fv.id = s.pinned_version_id)
+    OR (NOT s.is_version_pinned AND fv.is_current)
+  )
 WHERE s.shared_for = $1
 `
 
@@ -249,7 +287,7 @@ type GetFilesSharedWithUserRow struct {
 	ID                   int32          `json:"id"`
 	FileName             string         `json:"file_name"`
 	FileType             sql.NullString `json:"file_type"`
-	Size                 sql.NullInt64  `json:"size"`
+	Size                 int64          `json:"size"`
 	Md5Checksum          string         `json:"md5_checksum"`
 	PrivateDownloadToken sql.NullString `json:"private_download_token"`
 	OwnerID              uuid.UUID      `json:"owner_id"`
@@ -266,6 +304,8 @@ type GetFilesSharedWithUserRow struct {
 	SharedByUserID       uuid.NullUUID  `json:"shared_by_user_id"`
 	PasswordHash         sql.NullString `json:"password_hash"`
 	FailedAttempts       int32          `json:"failed_attempts"`
+	IsVersionPinned      bool           `json:"is_version_pinned"`
+	PinnedVersionID      uuid.NullUUID  `json:"pinned_version_id"`
 }
 
 func (q *Queries) GetFilesSharedWithUser(ctx context.Context, sharedFor sql.NullString) ([]GetFilesSharedWithUserRow, error) {
@@ -298,6 +338,8 @@ func (q *Queries) GetFilesSharedWithUser(ctx context.Context, sharedFor sql.Null
 			&i.SharedByUserID,
 			&i.PasswordHash,
 			&i.FailedAttempts,
+			&i.IsVersionPinned,
+			&i.PinnedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -316,6 +358,11 @@ const getPublicShareMetadata = `-- name: GetPublicShareMetadata :one
 SELECT f.file_name, s.expires_at, s.password_hash, s.failed_attempts
 FROM shares s
 JOIN files f ON s.file_id = f.id
+JOIN file_versions fv ON fv.personal_file_id = f.id
+  AND (
+    (s.is_version_pinned AND fv.id = s.pinned_version_id)
+    OR (NOT s.is_version_pinned AND fv.is_current)
+  )
 WHERE s.sharing_token = $1
 `
 
@@ -373,12 +420,209 @@ func (q *Queries) IncrementShareFailedAttempts(ctx context.Context, sharingToken
 	return failed_attempts, err
 }
 
+const insertPinnedPublicShare = `-- name: InsertPinnedPublicShare :one
+INSERT INTO shares (
+    shared_by, shared_for, file_id, expires_at, sharing_token,
+    is_version_pinned, pinned_version_id
+)
+VALUES ($1, NULL, $2, $3, $4, true, $5)
+ON CONFLICT (shared_by, file_id, pinned_version_id)
+WHERE shared_for IS NULL AND is_version_pinned AND pinned_version_id IS NOT NULL
+DO UPDATE SET expires_at = EXCLUDED.expires_at, password_hash = NULL
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
+`
+
+type InsertPinnedPublicShareParams struct {
+	SharedBy        sql.NullString `json:"shared_by"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	SharingToken    string         `json:"sharing_token"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+}
+
+func (q *Queries) InsertPinnedPublicShare(ctx context.Context, arg InsertPinnedPublicShareParams) (Share, error) {
+	row := q.db.QueryRowContext(ctx, insertPinnedPublicShare,
+		arg.SharedBy,
+		arg.FileID,
+		arg.ExpiresAt,
+		arg.SharingToken,
+		arg.PinnedVersionID,
+	)
+	var i Share
+	err := row.Scan(
+		&i.ID,
+		&i.SharedBy,
+		&i.SharedFor,
+		&i.SharingToken,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ReceivedSeenAt,
+		&i.SharedByUserID,
+		&i.PasswordHash,
+		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
+	)
+	return i, err
+}
+
+const insertPinnedPublicSharePasswordProtected = `-- name: InsertPinnedPublicSharePasswordProtected :one
+INSERT INTO shares (
+    shared_by, shared_for, file_id, expires_at, sharing_token, password_hash,
+    is_version_pinned, pinned_version_id
+)
+VALUES ($1, NULL, $2, $3, $4, $5, true, $6)
+ON CONFLICT (shared_by, file_id, pinned_version_id)
+WHERE shared_for IS NULL AND is_version_pinned AND pinned_version_id IS NOT NULL
+DO UPDATE SET expires_at = EXCLUDED.expires_at, password_hash = EXCLUDED.password_hash, failed_attempts = 0
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
+`
+
+type InsertPinnedPublicSharePasswordProtectedParams struct {
+	SharedBy        sql.NullString `json:"shared_by"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	SharingToken    string         `json:"sharing_token"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+}
+
+func (q *Queries) InsertPinnedPublicSharePasswordProtected(ctx context.Context, arg InsertPinnedPublicSharePasswordProtectedParams) (Share, error) {
+	row := q.db.QueryRowContext(ctx, insertPinnedPublicSharePasswordProtected,
+		arg.SharedBy,
+		arg.FileID,
+		arg.ExpiresAt,
+		arg.SharingToken,
+		arg.PasswordHash,
+		arg.PinnedVersionID,
+	)
+	var i Share
+	err := row.Scan(
+		&i.ID,
+		&i.SharedBy,
+		&i.SharedFor,
+		&i.SharingToken,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ReceivedSeenAt,
+		&i.SharedByUserID,
+		&i.PasswordHash,
+		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
+	)
+	return i, err
+}
+
+const insertPinnedShare = `-- name: InsertPinnedShare :one
+INSERT INTO shares (
+    shared_by, shared_for, file_id, expires_at, sharing_token,
+    is_version_pinned, pinned_version_id
+)
+VALUES ($1, $2, $3, $4, $5, true, $6)
+ON CONFLICT (shared_by, shared_for, file_id, pinned_version_id)
+WHERE shared_for IS NOT NULL AND is_version_pinned AND pinned_version_id IS NOT NULL
+DO UPDATE SET expires_at = EXCLUDED.expires_at, password_hash = NULL
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
+`
+
+type InsertPinnedShareParams struct {
+	SharedBy        sql.NullString `json:"shared_by"`
+	SharedFor       sql.NullString `json:"shared_for"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	SharingToken    string         `json:"sharing_token"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+}
+
+func (q *Queries) InsertPinnedShare(ctx context.Context, arg InsertPinnedShareParams) (Share, error) {
+	row := q.db.QueryRowContext(ctx, insertPinnedShare,
+		arg.SharedBy,
+		arg.SharedFor,
+		arg.FileID,
+		arg.ExpiresAt,
+		arg.SharingToken,
+		arg.PinnedVersionID,
+	)
+	var i Share
+	err := row.Scan(
+		&i.ID,
+		&i.SharedBy,
+		&i.SharedFor,
+		&i.SharingToken,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ReceivedSeenAt,
+		&i.SharedByUserID,
+		&i.PasswordHash,
+		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
+	)
+	return i, err
+}
+
+const insertPinnedShareWithPassword = `-- name: InsertPinnedShareWithPassword :one
+INSERT INTO shares (
+    shared_by, shared_for, file_id, expires_at, sharing_token, password_hash,
+    is_version_pinned, pinned_version_id
+)
+VALUES ($1, $2, $3, $4, $5, $6, true, $7)
+ON CONFLICT (shared_by, shared_for, file_id, pinned_version_id)
+WHERE shared_for IS NOT NULL AND is_version_pinned AND pinned_version_id IS NOT NULL
+DO UPDATE SET expires_at = EXCLUDED.expires_at, password_hash = EXCLUDED.password_hash, failed_attempts = 0
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
+`
+
+type InsertPinnedShareWithPasswordParams struct {
+	SharedBy        sql.NullString `json:"shared_by"`
+	SharedFor       sql.NullString `json:"shared_for"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	SharingToken    string         `json:"sharing_token"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
+}
+
+func (q *Queries) InsertPinnedShareWithPassword(ctx context.Context, arg InsertPinnedShareWithPasswordParams) (Share, error) {
+	row := q.db.QueryRowContext(ctx, insertPinnedShareWithPassword,
+		arg.SharedBy,
+		arg.SharedFor,
+		arg.FileID,
+		arg.ExpiresAt,
+		arg.SharingToken,
+		arg.PasswordHash,
+		arg.PinnedVersionID,
+	)
+	var i Share
+	err := row.Scan(
+		&i.ID,
+		&i.SharedBy,
+		&i.SharedFor,
+		&i.SharingToken,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ReceivedSeenAt,
+		&i.SharedByUserID,
+		&i.PasswordHash,
+		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
+	)
+	return i, err
+}
+
 const insertPublicShare = `-- name: InsertPublicShare :one
 INSERT INTO shares (shared_by, shared_for, file_id, expires_at, sharing_token)
 VALUES ($1, NULL, $2, $3, $4)
-ON CONFLICT (shared_by, file_id) WHERE shared_for IS NULL
+ON CONFLICT (shared_by, file_id)
+WHERE shared_for IS NULL AND NOT is_version_pinned
 DO UPDATE SET expires_at = EXCLUDED.expires_at, sharing_token = EXCLUDED.sharing_token, password_hash = NULL
-RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
 `
 
 type InsertPublicShareParams struct {
@@ -408,6 +652,8 @@ func (q *Queries) InsertPublicShare(ctx context.Context, arg InsertPublicSharePa
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }
@@ -415,9 +661,10 @@ func (q *Queries) InsertPublicShare(ctx context.Context, arg InsertPublicSharePa
 const insertPublicSharePasswordProtected = `-- name: InsertPublicSharePasswordProtected :one
 INSERT INTO shares (shared_by, shared_for, file_id, expires_at, sharing_token, password_hash)
 VALUES ($1, NULL, $2, $3, $4, $5)
-ON CONFLICT (shared_by, file_id) WHERE shared_for IS NULL
+ON CONFLICT (shared_by, file_id)
+WHERE shared_for IS NULL AND NOT is_version_pinned
 DO UPDATE SET expires_at = EXCLUDED.expires_at, sharing_token = EXCLUDED.sharing_token, password_hash = EXCLUDED.password_hash, failed_attempts = 0
-RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
 `
 
 type InsertPublicSharePasswordProtectedParams struct {
@@ -449,6 +696,8 @@ func (q *Queries) InsertPublicSharePasswordProtected(ctx context.Context, arg In
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }
@@ -456,9 +705,11 @@ func (q *Queries) InsertPublicSharePasswordProtected(ctx context.Context, arg In
 const insertShare = `-- name: InsertShare :one
 INSERT INTO shares (shared_by, shared_for, file_id, expires_at, sharing_token)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (shared_by, shared_for, file_id) DO UPDATE
+ON CONFLICT (shared_by, shared_for, file_id)
+WHERE shared_for IS NOT NULL AND NOT is_version_pinned
+DO UPDATE
 SET expires_at = EXCLUDED.expires_at, password_hash = NULL
-RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
 `
 
 type InsertShareParams struct {
@@ -490,6 +741,8 @@ func (q *Queries) InsertShare(ctx context.Context, arg InsertShareParams) (Share
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }
@@ -497,9 +750,11 @@ func (q *Queries) InsertShare(ctx context.Context, arg InsertShareParams) (Share
 const insertShareWithPassword = `-- name: InsertShareWithPassword :one
 INSERT INTO shares (shared_by, shared_for, file_id, expires_at, sharing_token, password_hash)
 VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (shared_by, shared_for, file_id) DO UPDATE
+ON CONFLICT (shared_by, shared_for, file_id)
+WHERE shared_for IS NOT NULL AND NOT is_version_pinned
+DO UPDATE
 SET expires_at = EXCLUDED.expires_at, password_hash = EXCLUDED.password_hash, failed_attempts = 0
-RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
 `
 
 type InsertShareWithPasswordParams struct {
@@ -533,6 +788,8 @@ func (q *Queries) InsertShareWithPassword(ctx context.Context, arg InsertShareWi
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }
@@ -540,7 +797,7 @@ func (q *Queries) InsertShareWithPassword(ctx context.Context, arg InsertShareWi
 const markShareSeen = `-- name: MarkShareSeen :one
 UPDATE shares SET received_seen_at = NOW()
 WHERE sharing_token = $1 AND shared_for = $2 AND received_seen_at IS NULL
-RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts
+RETURNING id, shared_by, shared_for, sharing_token, file_id, created_at, expires_at, received_seen_at, shared_by_user_id, password_hash, failed_attempts, is_version_pinned, pinned_version_id
 `
 
 type MarkShareSeenParams struct {
@@ -563,6 +820,8 @@ func (q *Queries) MarkShareSeen(ctx context.Context, arg MarkShareSeenParams) (S
 		&i.SharedByUserID,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.IsVersionPinned,
+		&i.PinnedVersionID,
 	)
 	return i, err
 }

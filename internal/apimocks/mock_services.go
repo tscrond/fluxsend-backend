@@ -353,18 +353,18 @@ func (mr *MockShareServiceMockRecorder) MarkSeen(ctx, email, token any) *gomock.
 }
 
 // QuickShare mocks base method.
-func (m *MockShareService) QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string) (*service.QuickShareResult, error) {
+func (m *MockShareService) QuickShare(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, object, duration, password string, pinnedVersionID *uuid.UUID) (*service.QuickShareResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "QuickShare", ctx, sharedByEmail, ownerID, object, duration, password)
+	ret := m.ctrl.Call(m, "QuickShare", ctx, sharedByEmail, ownerID, object, duration, password, pinnedVersionID)
 	ret0, _ := ret[0].(*service.QuickShareResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // QuickShare indicates an expected call of QuickShare.
-func (mr *MockShareServiceMockRecorder) QuickShare(ctx, sharedByEmail, ownerID, object, duration, password any) *gomock.Call {
+func (mr *MockShareServiceMockRecorder) QuickShare(ctx, sharedByEmail, ownerID, object, duration, password, pinnedVersionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QuickShare", reflect.TypeOf((*MockShareService)(nil).QuickShare), ctx, sharedByEmail, ownerID, object, duration, password)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QuickShare", reflect.TypeOf((*MockShareService)(nil).QuickShare), ctx, sharedByEmail, ownerID, object, duration, password, pinnedVersionID)
 }
 
 // ResolvePersonalDownload mocks base method.
@@ -412,9 +412,9 @@ func (mr *MockShareServiceMockRecorder) RevokeShare(ctx, token, ownerEmail any) 
 }
 
 // ShareWith mocks base method.
-func (m *MockShareService) ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool) ([]service.ShareResult, string, error) {
+func (m *MockShareService) ShareWith(ctx context.Context, sharedByEmail string, ownerID uuid.UUID, forUser string, objects []string, duration, password string, sendEmail bool, pinnedVersionID *uuid.UUID) ([]service.ShareResult, string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ShareWith", ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail)
+	ret := m.ctrl.Call(m, "ShareWith", ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail, pinnedVersionID)
 	ret0, _ := ret[0].([]service.ShareResult)
 	ret1, _ := ret[1].(string)
 	ret2, _ := ret[2].(error)
@@ -422,9 +422,9 @@ func (m *MockShareService) ShareWith(ctx context.Context, sharedByEmail string, 
 }
 
 // ShareWith indicates an expected call of ShareWith.
-func (mr *MockShareServiceMockRecorder) ShareWith(ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail any) *gomock.Call {
+func (mr *MockShareServiceMockRecorder) ShareWith(ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail, pinnedVersionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ShareWith", reflect.TypeOf((*MockShareService)(nil).ShareWith), ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ShareWith", reflect.TypeOf((*MockShareService)(nil).ShareWith), ctx, sharedByEmail, ownerID, forUser, objects, duration, password, sendEmail, pinnedVersionID)
 }
 
 // MockWorkspaceService is a mock of WorkspaceService interface.
