@@ -222,6 +222,9 @@ ORDER BY day;
 -- name: GetPlanByID :one
 SELECT * FROM plans WHERE id = $1;
 
+-- name: LockPlanForShare :one
+SELECT * FROM plans WHERE id = $1 FOR SHARE;
+
 -- name: GetUserPlan :one
 SELECT p.*
 FROM plans p

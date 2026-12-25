@@ -150,12 +150,14 @@ func TestUploadHandler_NoAuth(t *testing.T) {
 func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 	tests := []struct {
 		name       string
+		method     string
 		handler    func(*gomock.Controller) http.Handler
 		path       string
 		statusCode int
 	}{
 		{
-			name: "api server",
+			name:   "api server",
+			method: http.MethodGet,
 			handler: func(ctrl *gomock.Controller) http.Handler {
 				srv, _ := newTestServer(ctrl)
 				return srv.Handler()
@@ -164,7 +166,8 @@ func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 			statusCode: http.StatusForbidden,
 		},
 		{
-			name: "cli server",
+			name:   "cli server",
+			method: http.MethodGet,
 			handler: func(ctrl *gomock.Controller) http.Handler {
 				srv, _ := newTestCLIServer(ctrl, "/api")
 				return srv.Handler()
@@ -172,12 +175,32 @@ func TestServerHandlers_ProtectedRoutesRequireAuth(t *testing.T) {
 			path:       "/api/files/tree",
 			statusCode: http.StatusForbidden,
 		},
+		{
+			name:   "api retention update",
+			method: http.MethodPatch,
+			handler: func(ctrl *gomock.Controller) http.Handler {
+				srv, _ := newTestServer(ctrl)
+				return srv.Handler()
+			},
+			path:       "/workspaces/" + uuid.NewString() + "/retention",
+			statusCode: http.StatusForbidden,
+		},
+		{
+			name:   "cli retention update",
+			method: http.MethodPatch,
+			handler: func(ctrl *gomock.Controller) http.Handler {
+				srv, _ := newTestCLIServer(ctrl, "/api")
+				return srv.Handler()
+			},
+			path:       "/api/workspaces/" + uuid.NewString() + "/retention",
+			statusCode: http.StatusForbidden,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
 
 			tt.handler(ctrl).ServeHTTP(w, req)

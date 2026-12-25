@@ -216,11 +216,15 @@ type UsersOld struct {
 }
 
 type Workspace struct {
-	ID        uuid.UUID `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	OwnerID   uuid.UUID `json:"owner_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID                   uuid.UUID     `json:"id"`
+	Slug                 string        `json:"slug"`
+	Name                 string        `json:"name"`
+	OwnerID              uuid.UUID     `json:"owner_id"`
+	CreatedAt            time.Time     `json:"created_at"`
+	MaxFileVersions      sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionDays sql.NullInt64 `json:"version_retention_days"`
+	RetentionUpdatedBy   uuid.NullUUID `json:"retention_updated_by"`
+	RetentionUpdatedAt   sql.NullTime  `json:"retention_updated_at"`
 }
 
 type WorkspaceFile struct {

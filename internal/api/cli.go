@@ -156,6 +156,8 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, workspaceFilesRead))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, workspaceRead))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, workspaceRead))
+	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, workspaceWrite))
 }
 
 func (s *CLIServer) registerCLISharingRoutes(r chi.Router) {

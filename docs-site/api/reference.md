@@ -110,5 +110,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | GET | /api/workspaces/invites | List workspace invites | Returns pending invites for a workspace when the caller is allowed to view them. |
 | DELETE | /api/workspaces/delete | Delete workspace | Deletes a workspace owned by the authenticated user. |
 | POST | /api/workspaces/create | Create workspace | Creates a new workspace using the authenticated user's account. |
+| GET | /api/workspaces/{workspace_id}/retention | Get workspace version retention | Returns the effective version count and age limits with the source of each value for workspace owners and admins. The count includes the current version; the age boundary is inclusive. |
+| PATCH | /api/workspaces/{workspace_id}/retention | Update workspace version retention | Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions. |
 | GET | /api/workspaces/{workspace_id}/quota | Get workspace quota | Returns storage, file, folder, member, and API key quota information for a workspace. |
 

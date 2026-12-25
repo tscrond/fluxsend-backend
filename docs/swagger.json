@@ -3956,6 +3956,119 @@
                     }
                 }
             }
+        },
+        "/api/workspaces/{workspace_id}/retention": {
+            "get": {
+                "description": "Returns the effective version count and age limits with the source of each value for workspace owners and admins. The count includes the current version; the age boundary is inclusive.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "Get workspace version retention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "workspace_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_WorkspaceRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "Update workspace version retention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "workspace_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Retention override update",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.WorkspaceRetentionUpdateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_WorkspaceRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -4672,6 +4785,21 @@
                 },
                 "response": {
                     "$ref": "#/definitions/service.WorkspaceFolderResult"
+                },
+                "status": {
+                    "type": "integer",
+                    "example": 200
+                }
+            }
+        },
+        "api.APIResponse-service_WorkspaceRetentionResult": {
+            "type": "object",
+            "properties": {
+                "msg": {
+                    "type": "string"
+                },
+                "response": {
+                    "$ref": "#/definitions/service.WorkspaceRetentionResult"
                 },
                 "status": {
                     "type": "integer",
@@ -5623,6 +5751,21 @@
                 }
             }
         },
+        "api.WorkspaceRetentionUpdateRequest": {
+            "type": "object",
+            "properties": {
+                "max_file_versions": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "example": 25
+                },
+                "version_retention_days": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "example": 180
+                }
+            }
+        },
         "mappings.BucketData": {
             "type": "object",
             "properties": {
@@ -6141,6 +6284,53 @@
                     "type": "string"
                 },
                 "slug": {
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.WorkspaceRetentionResult": {
+            "type": "object",
+            "properties": {
+                "max_file_versions": {
+                    "type": "integer"
+                },
+                "max_file_versions_override": {
+                    "type": "integer"
+                },
+                "max_file_versions_override_eligible": {
+                    "type": "boolean"
+                },
+                "max_file_versions_source": {
+                    "type": "string"
+                },
+                "next_evaluation": {
+                    "type": "string"
+                },
+                "plan_max_file_versions": {
+                    "type": "integer"
+                },
+                "plan_version_retention_days": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "version_retention_days": {
+                    "type": "integer"
+                },
+                "version_retention_days_override": {
+                    "type": "integer"
+                },
+                "version_retention_days_override_eligible": {
+                    "type": "boolean"
+                },
+                "version_retention_days_source": {
                     "type": "string"
                 },
                 "workspace_id": {

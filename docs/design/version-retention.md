@@ -37,3 +37,44 @@ uploads and expiration must preserve exactly one current version.
 Changing a plan or workspace policy never deletes versions. Policy evaluation
 is deferred to the retention worker; administrative create and update responses
 do not imply that history has already been removed.
+
+## Workspace overrides
+
+Each workspace stores an optional override for each field in the existing
+workspace row. A null workspace field inherits the live plan value. A workspace
+application cannot opt a finite plan out to unlimited: JSON `null` on update
+means "clear the override and inherit", not "unlimited".
+
+A non-null override must be positive and no greater than the corresponding
+finite plan value. Overrides are unavailable while the plan value is unlimited,
+because there is no finite bound to tighten. A plan update that later lowers a
+bound makes an existing larger override inactive; the effective result falls
+back to the plan value until an administrator updates or clears the override.
+
+The effective policy reports the active value and source for each field:
+
+- `workspace` when a valid override is active;
+- `plan` when the workspace inherits a finite plan value;
+- `unlimited` with a null value when neither a finite plan value nor an active
+  override applies.
+
+It also reports the stored overrides, the finite plan values, whether each
+field can currently be overridden, and `next_evaluation: "deferred"`.
+`updated_by` and `updated_at` identify the last actual override update.
+
+Workspace owners and admins may read and update these policies. Editors,
+viewers, and callers outside the workspace receive forbidden. Updates take
+workspace, owner, and plan locks, validate every requested field before
+writing, and update both override fields and audit metadata atomically. A
+rejected update leaves the previous policy and metadata unchanged. Omitted
+fields preserve their stored override; explicit null clears that field.
+
+The protected endpoints are:
+
+- `GET /workspaces/{workspace_id}/retention`
+- `PATCH /workspaces/{workspace_id}/retention`
+
+The CLI/API-key server exposes the same paths. The read route requires
+`workspaces:read`, and the update route requires `workspaces:write`, in
+addition to the owner/admin role check. Workspace-bound keys cannot address a
+different workspace.

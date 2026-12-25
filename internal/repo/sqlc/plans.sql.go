@@ -627,6 +627,35 @@ func (q *Queries) GetUserWithPlan(ctx context.Context, id uuid.UUID) (GetUserWit
 	return i, err
 }
 
+const lockPlanForShare = `-- name: LockPlanForShare :one
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days FROM plans WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) LockPlanForShare(ctx context.Context, id uuid.UUID) (Plan, error) {
+	row := q.db.QueryRowContext(ctx, lockPlanForShare, id)
+	var i Plan
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.MaxTotalStorageBytes,
+		&i.MaxFileSizeBytes,
+		&i.MaxFiles,
+		&i.MaxFilesSentPerDay,
+		&i.MaxSharesPerDay,
+		&i.CreatedAt,
+		&i.MaxFilesWorkspace,
+		&i.MaxUserWorkspaces,
+		&i.MaxTotalStorageBytesWorkspace,
+		&i.MaxUsersWorkspace,
+		&i.MaxWorkspaceFolders,
+		&i.MaxPrivateApiKeys,
+		&i.MaxWorkspaceApiKeys,
+		&i.MaxFileVersions,
+		&i.VersionRetentionDays,
+	)
+	return i, err
+}
+
 const updateUserPlan = `-- name: UpdateUserPlan :exec
 UPDATE users SET plan_id = $1 WHERE id = $2
 `

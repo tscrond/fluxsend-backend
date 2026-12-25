@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlanVersionRetentionMigration(t *testing.T) {
+func TestVersionRetentionMigrations(t *testing.T) {
 	databaseURL := os.Getenv("FLUXSEND_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("FLUXSEND_TEST_DATABASE_URL is required for PostgreSQL migration tests")
@@ -54,6 +54,18 @@ func TestPlanVersionRetentionMigration(t *testing.T) {
 			max_users_workspace, max_workspace_folders,
 			max_private_api_keys, max_workspace_api_keys
 		) VALUES ('existing', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)`)
+	require.NoError(t, err)
+
+	ownerID := uuid.New()
+	workspaceID := uuid.New()
+	_, err = db.Exec(`INSERT INTO users (id, user_email) VALUES ($1, $2)`, ownerID, "retention-owner@example.test")
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE users SET plan_id = (SELECT id FROM plans WHERE name = 'existing') WHERE id = $1`, ownerID)
+	require.NoError(t, err)
+	_, err = db.Exec(
+		`INSERT INTO workspaces (id, slug, name, owner_id) VALUES ($1, $2, 'Retention', $3)`,
+		workspaceID, "retention-"+workspaceID.String(), ownerID,
+	)
 	require.NoError(t, err)
 
 	require.NoError(t, migrations.Up())
@@ -99,4 +111,18 @@ func TestPlanVersionRetentionMigration(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, nullVersions.Valid)
 	require.False(t, nullDays.Valid)
+
+	var inheritedVersions, inheritedDays sql.NullInt64
+	var updatedBy uuid.NullUUID
+	var updatedAt sql.NullTime
+	err = db.QueryRow(`
+		SELECT max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+		FROM workspaces WHERE id = $1`,
+		workspaceID,
+	).Scan(&inheritedVersions, &inheritedDays, &updatedBy, &updatedAt)
+	require.NoError(t, err)
+	require.False(t, inheritedVersions.Valid, "existing workspaces must inherit their plan")
+	require.False(t, inheritedDays.Valid, "existing workspaces must inherit their plan")
+	require.False(t, updatedBy.Valid)
+	require.False(t, updatedAt.Valid)
 }

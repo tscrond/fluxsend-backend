@@ -480,6 +480,16 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.APIResponse-service_WorkspaceRetentionResult:
+    properties:
+      msg:
+        type: string
+      response:
+        $ref: '#/definitions/service.WorkspaceRetentionResult'
+      status:
+        example: 200
+        type: integer
+    type: object
   api.APIResponse-string:
     properties:
       msg:
@@ -1125,6 +1135,17 @@ definitions:
         example: 200
         type: integer
     type: object
+  api.WorkspaceRetentionUpdateRequest:
+    properties:
+      max_file_versions:
+        example: 25
+        type: integer
+        x-nullable: true
+      version_retention_days:
+        example: 180
+        type: integer
+        x-nullable: true
+    type: object
   mappings.BucketData:
     properties:
       bucket_name:
@@ -1464,6 +1485,37 @@ definitions:
       role:
         type: string
       slug:
+        type: string
+      workspace_id:
+        type: string
+    type: object
+  service.WorkspaceRetentionResult:
+    properties:
+      max_file_versions:
+        type: integer
+      max_file_versions_override:
+        type: integer
+      max_file_versions_override_eligible:
+        type: boolean
+      max_file_versions_source:
+        type: string
+      next_evaluation:
+        type: string
+      plan_max_file_versions:
+        type: integer
+      plan_version_retention_days:
+        type: integer
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version_retention_days:
+        type: integer
+      version_retention_days_override:
+        type: integer
+      version_retention_days_override_eligible:
+        type: boolean
+      version_retention_days_source:
         type: string
       workspace_id:
         type: string
@@ -3753,6 +3805,86 @@ paths:
           schema:
             $ref: '#/definitions/api.ErrorResponse'
       summary: Get workspace quota
+      tags:
+      - Workspaces
+  /api/workspaces/{workspace_id}/retention:
+    get:
+      description: Returns the effective version count and age limits with the source
+        of each value for workspace owners and admins. The count includes the current
+        version; the age boundary is inclusive.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get workspace version retention
+      tags:
+      - Workspaces
+    patch:
+      description: Sets or clears workspace overrides. Omitted fields preserve their
+        current override; JSON null inherits the plan value. Non-null overrides must
+        be positive and within a finite plan bound, cannot opt out to unlimited, and
+        do not delete versions.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: workspace_id
+        required: true
+        type: string
+      - description: Retention override update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.WorkspaceRetentionUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIResponse-service_WorkspaceRetentionResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update workspace version retention
       tags:
       - Workspaces
   /api/workspaces/create:

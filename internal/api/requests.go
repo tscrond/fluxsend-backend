@@ -100,3 +100,8 @@ type UpdateFileVersionCommentRequest struct {
 	Comment                  string `json:"comment" maxLength:"500" example:"Approved client copy"`
 	ExpectedCurrentVersionID string `json:"expected_current_version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
+
+type WorkspaceRetentionUpdateRequest struct {
+	MaxFileVersions      *int64 `json:"max_file_versions" extensions:"x-nullable" example:"25"`
+	VersionRetentionDays *int64 `json:"version_retention_days" extensions:"x-nullable" example:"180"`
+}

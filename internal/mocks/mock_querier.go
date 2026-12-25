@@ -1648,10 +1648,10 @@ func (mr *MockQuerierMockRecorder) GetUserWorkspaces(ctx, userID any) *gomock.Ca
 }
 
 // GetWorkspaceById mocks base method.
-func (m *MockQuerier) GetWorkspaceById(ctx context.Context, id uuid.UUID) (sqlc.Workspace, error) {
+func (m *MockQuerier) GetWorkspaceById(ctx context.Context, id uuid.UUID) (sqlc.GetWorkspaceByIdRow, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetWorkspaceById", ctx, id)
-	ret0, _ := ret[0].(sqlc.Workspace)
+	ret0, _ := ret[0].(sqlc.GetWorkspaceByIdRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -1900,6 +1900,21 @@ func (m *MockQuerier) GetWorkspaceQuotaDetails(ctx context.Context, id uuid.UUID
 func (mr *MockQuerierMockRecorder) GetWorkspaceQuotaDetails(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceQuotaDetails", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceQuotaDetails), ctx, id)
+}
+
+// GetWorkspaceRetentionPolicy mocks base method.
+func (m *MockQuerier) GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID) (sqlc.GetWorkspaceRetentionPolicyRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceRetentionPolicy", ctx, id)
+	ret0, _ := ret[0].(sqlc.GetWorkspaceRetentionPolicyRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceRetentionPolicy indicates an expected call of GetWorkspaceRetentionPolicy.
+func (mr *MockQuerierMockRecorder) GetWorkspaceRetentionPolicy(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceRetentionPolicy", reflect.TypeOf((*MockQuerier)(nil).GetWorkspaceRetentionPolicy), ctx, id)
 }
 
 // IncrementAuthRateLimitAttemptCount mocks base method.
@@ -2275,6 +2290,21 @@ func (m *MockQuerier) LockFileByOwnerAndName(ctx context.Context, arg sqlc.LockF
 func (mr *MockQuerierMockRecorder) LockFileByOwnerAndName(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockFileByOwnerAndName", reflect.TypeOf((*MockQuerier)(nil).LockFileByOwnerAndName), ctx, arg)
+}
+
+// LockPlanForShare mocks base method.
+func (m *MockQuerier) LockPlanForShare(ctx context.Context, id uuid.UUID) (sqlc.Plan, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockPlanForShare", ctx, id)
+	ret0, _ := ret[0].(sqlc.Plan)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockPlanForShare indicates an expected call of LockPlanForShare.
+func (mr *MockQuerierMockRecorder) LockPlanForShare(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockPlanForShare", reflect.TypeOf((*MockQuerier)(nil).LockPlanForShare), ctx, id)
 }
 
 // LockUserForUpdate mocks base method.
@@ -2801,4 +2831,18 @@ func (m *MockQuerier) UpdateWorkspaceMemberRole(ctx context.Context, arg sqlc.Up
 func (mr *MockQuerierMockRecorder) UpdateWorkspaceMemberRole(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkspaceMemberRole", reflect.TypeOf((*MockQuerier)(nil).UpdateWorkspaceMemberRole), ctx, arg)
+}
+
+// UpdateWorkspaceRetention mocks base method.
+func (m *MockQuerier) UpdateWorkspaceRetention(ctx context.Context, arg sqlc.UpdateWorkspaceRetentionParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateWorkspaceRetention", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateWorkspaceRetention indicates an expected call of UpdateWorkspaceRetention.
+func (mr *MockQuerierMockRecorder) UpdateWorkspaceRetention(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkspaceRetention", reflect.TypeOf((*MockQuerier)(nil).UpdateWorkspaceRetention), ctx, arg)
 }

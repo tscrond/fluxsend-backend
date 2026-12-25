@@ -126,7 +126,7 @@ type Querier interface {
 	GetUserWithPlan(ctx context.Context, id uuid.UUID) (GetUserWithPlanRow, error)
 	GetUserWorkspaceRole(ctx context.Context, arg GetUserWorkspaceRoleParams) (string, error)
 	GetUserWorkspaces(ctx context.Context, userID uuid.UUID) ([]GetUserWorkspacesRow, error)
-	GetWorkspaceById(ctx context.Context, id uuid.UUID) (Workspace, error)
+	GetWorkspaceById(ctx context.Context, id uuid.UUID) (GetWorkspaceByIdRow, error)
 	GetWorkspaceBySlug(ctx context.Context, slug string) (Workspace, error)
 	GetWorkspaceFileById(ctx context.Context, arg GetWorkspaceFileByIdParams) (WorkspaceFile, error)
 	GetWorkspaceFileByName(ctx context.Context, arg GetWorkspaceFileByNameParams) (GetWorkspaceFileByNameRow, error)
@@ -143,6 +143,7 @@ type Querier interface {
 	GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMemberParams) (WorkspaceMember, error)
 	GetWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]GetWorkspaceMembersRow, error)
 	GetWorkspaceQuotaDetails(ctx context.Context, id uuid.UUID) (GetWorkspaceQuotaDetailsRow, error)
+	GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID) (GetWorkspaceRetentionPolicyRow, error)
 	IncrementAuthRateLimitAttemptCount(ctx context.Context, arg IncrementAuthRateLimitAttemptCountParams) (AuthRateLimit, error)
 	IncrementShareFailedAttempts(ctx context.Context, sharingToken string) (int32, error)
 	InsertFile(ctx context.Context, arg InsertFileParams) (File, error)
@@ -168,6 +169,7 @@ type Querier interface {
 	ListWorkspaceObjectKeysByUploader(ctx context.Context, uploadedBy uuid.UUID) ([]ListWorkspaceObjectKeysByUploaderRow, error)
 	LockFileByIDAndOwner(ctx context.Context, arg LockFileByIDAndOwnerParams) (File, error)
 	LockFileByOwnerAndName(ctx context.Context, arg LockFileByOwnerAndNameParams) (File, error)
+	LockPlanForShare(ctx context.Context, id uuid.UUID) (Plan, error)
 	LockUserForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	LockWorkspace(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	LockWorkspaceFileByName(ctx context.Context, arg LockWorkspaceFileByNameParams) (WorkspaceFile, error)
@@ -204,6 +206,7 @@ type Querier interface {
 	UpdateWorkspaceFileName(ctx context.Context, arg UpdateWorkspaceFileNameParams) error
 	UpdateWorkspaceFolderLocation(ctx context.Context, arg UpdateWorkspaceFolderLocationParams) error
 	UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) error
+	UpdateWorkspaceRetention(ctx context.Context, arg UpdateWorkspaceRetentionParams) error
 }
 
 var _ Querier = (*Queries)(nil)

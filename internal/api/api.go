@@ -37,6 +37,7 @@ type CoreHandlers struct {
 	users          service.UserService
 	workspaces     service.WorkspaceService
 	workspaceFiles service.WorkspaceFileService
+	retention      service.WorkspaceRetentionService
 	apiKeys        service.APIKeyService
 	passwordAuth   service.PasswordAuthService
 }
@@ -50,21 +51,22 @@ type APIServer struct {
 type routeMiddleware func(http.Handler) http.Handler
 
 type CoreHandlersDependencies struct {
-	Log              *zap.SugaredLogger
-	EmailSender      mailtypes.EmailSender
-	BucketHandler    storagetypes.ObjectStorage
-	CloudFrontSigner *cdn.CloudFrontURLSigner
-	ProxyDownloads   bool
-	Metrics          *appmetrics.Metrics
-	Repository       repo.Repository
-	Files            service.FileService
-	Versions         service.FileVersionService
-	Shares           service.ShareService
-	Users            service.UserService
-	Workspaces       service.WorkspaceService
-	WorkspaceFiles   service.WorkspaceFileService
-	ApiKeys          service.APIKeyService
-	PasswordAuth     service.PasswordAuthService
+	Log                *zap.SugaredLogger
+	EmailSender        mailtypes.EmailSender
+	BucketHandler      storagetypes.ObjectStorage
+	CloudFrontSigner   *cdn.CloudFrontURLSigner
+	ProxyDownloads     bool
+	Metrics            *appmetrics.Metrics
+	Repository         repo.Repository
+	Files              service.FileService
+	Versions           service.FileVersionService
+	Shares             service.ShareService
+	Users              service.UserService
+	Workspaces         service.WorkspaceService
+	WorkspaceFiles     service.WorkspaceFileService
+	WorkspaceRetention service.WorkspaceRetentionService
+	ApiKeys            service.APIKeyService
+	PasswordAuth       service.PasswordAuthService
 }
 
 type APIServerDependencies struct {
@@ -94,6 +96,7 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 		users:            deps.Users,
 		workspaces:       deps.Workspaces,
 		workspaceFiles:   deps.WorkspaceFiles,
+		retention:        deps.WorkspaceRetention,
 		apiKeys:          deps.ApiKeys,
 		passwordAuth:     deps.PasswordAuth,
 	}
@@ -172,6 +175,8 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, protected))
+	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, protected))
 }
 
 func (s *CoreHandlers) registerSharingRoutes(r chi.Router, protected routeMiddleware) {
