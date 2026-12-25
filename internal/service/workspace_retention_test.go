@@ -32,7 +32,7 @@ func TestWorkspaceRetentionResultEffectiveSources(t *testing.T) {
 		{
 			name:        "inherits finite plan",
 			planCount:   sql.NullInt64{Int64: 50, Valid: true},
-			planAge:     sql.NullInt64{Int64: 365, Valid: true},
+			planAge:     sql.NullInt64{Int64: 604800, Valid: true},
 			wantCount:   int64Ptr(50),
 			sourceCount: RetentionSourcePlan,
 			eligible:    true,
@@ -64,10 +64,10 @@ func TestWorkspaceRetentionResultEffectiveSources(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := workspaceRetentionResult(workspaceID, sqlc.GetWorkspaceRetentionPolicyRow{
-				PlanMaxFileVersions:      tt.planCount,
-				PlanVersionRetentionDays: tt.planAge,
-				MaxFileVersions:          tt.overrideCount,
-				VersionRetentionDays:     tt.overrideAge,
+				PlanMaxFileVersions:         tt.planCount,
+				PlanVersionRetentionSeconds: tt.planAge,
+				MaxFileVersions:             tt.overrideCount,
+				VersionRetentionSeconds:     tt.overrideAge,
 			})
 			assert.Equal(t, tt.wantCount, result.MaxFileVersions)
 			assert.Equal(t, tt.sourceCount, result.MaxFileVersionsSource)
@@ -92,6 +92,47 @@ func TestWorkspaceRetentionService_GetRequiresOwnerOrAdmin(t *testing.T) {
 
 			_, err := svc.GetWorkspaceRetention(t.Context(), workspaceID, callerID)
 			assert.ErrorIs(t, err, ErrWsForbidden)
+		})
+	}
+}
+
+func TestWorkspaceRetentionResultAgeSources(t *testing.T) {
+	workspaceID := uuid.New()
+	tests := []struct {
+		name       string
+		plan       sql.NullInt64
+		override   sql.NullInt64
+		wantValue  int64
+		wantSource string
+	}{
+		{
+			name: "inherits plan", plan: sql.NullInt64{Int64: 604800, Valid: true},
+			wantValue: 604800, wantSource: RetentionSourcePlan,
+		},
+		{
+			name: "uses workspace override", plan: sql.NullInt64{Int64: 604800, Valid: true},
+			override:  sql.NullInt64{Int64: 3600, Valid: true},
+			wantValue: 3600, wantSource: RetentionSourceWorkspace,
+		},
+		{
+			name: "ignores stale override above lowered plan", plan: sql.NullInt64{Int64: 3600, Valid: true},
+			override:  sql.NullInt64{Int64: 7200, Valid: true},
+			wantValue: 3600, wantSource: RetentionSourcePlan,
+		},
+		{
+			name:      "falls back to seven days without a plan",
+			wantValue: 604800, wantSource: RetentionSourcePlan,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := workspaceRetentionResult(workspaceID, sqlc.GetWorkspaceRetentionPolicyRow{
+				PlanVersionRetentionSeconds: tt.plan,
+				VersionRetentionSeconds:     tt.override,
+			})
+			assert.Equal(t, tt.wantValue, result.VersionRetentionSeconds)
+			assert.Equal(t, tt.wantSource, result.VersionRetentionSecondsSource)
+			assert.True(t, result.VersionRetentionSecondsOverrideEligible)
 		})
 	}
 }
@@ -135,9 +176,9 @@ func TestWorkspaceRetentionService_UpdateOwnerOverride(t *testing.T) {
 	planID := uuid.New()
 	now := time.Now()
 	plan := sqlc.Plan{
-		ID:                   planID,
-		MaxFileVersions:      sql.NullInt64{Int64: 50, Valid: true},
-		VersionRetentionDays: sql.NullInt64{Int64: 365, Valid: true},
+		ID:                      planID,
+		MaxFileVersions:         sql.NullInt64{Int64: 50, Valid: true},
+		VersionRetentionSeconds: 604800,
 	}
 	dbMock.ExpectBegin()
 	dbMock.ExpectQuery("LockWorkspace").WithArgs(workspaceID).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(workspaceID))
@@ -150,19 +191,19 @@ func TestWorkspaceRetentionService_UpdateOwnerOverride(t *testing.T) {
 	dbMock.ExpectQuery("LockPlanForShare").WithArgs(planID).WillReturnRows(adminPlanSQLRows(plan))
 	dbMock.ExpectQuery("GetWorkspaceRetentionPolicy").WithArgs(workspaceID).
 		WillReturnRows(workspaceRetentionPolicySQLRows(sqlc.GetWorkspaceRetentionPolicyRow{
-			OwnerID: ownerID, PlanMaxFileVersions: plan.MaxFileVersions, PlanVersionRetentionDays: plan.VersionRetentionDays,
+			OwnerID: ownerID, PlanMaxFileVersions: plan.MaxFileVersions, PlanVersionRetentionSeconds: sql.NullInt64{Int64: plan.VersionRetentionSeconds, Valid: true},
 		}))
 	dbMock.ExpectExec(regexp.QuoteMeta("UPDATE workspaces")).
 		WithArgs(workspaceID, uuid.NullUUID{UUID: callerID, Valid: true}, sql.NullInt64{Int64: 20, Valid: true}, sql.NullInt64{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	dbMock.ExpectQuery("GetWorkspaceRetentionPolicy").WithArgs(workspaceID).
 		WillReturnRows(workspaceRetentionPolicySQLRows(sqlc.GetWorkspaceRetentionPolicyRow{
-			OwnerID:                  ownerID,
-			MaxFileVersions:          sql.NullInt64{Int64: 20, Valid: true},
-			PlanMaxFileVersions:      plan.MaxFileVersions,
-			PlanVersionRetentionDays: plan.VersionRetentionDays,
-			RetentionUpdatedBy:       uuid.NullUUID{UUID: callerID, Valid: true},
-			RetentionUpdatedAt:       sql.NullTime{Time: now, Valid: true},
+			OwnerID:                     ownerID,
+			MaxFileVersions:             sql.NullInt64{Int64: 20, Valid: true},
+			PlanMaxFileVersions:         plan.MaxFileVersions,
+			PlanVersionRetentionSeconds: sql.NullInt64{Int64: plan.VersionRetentionSeconds, Valid: true},
+			RetentionUpdatedBy:          uuid.NullUUID{UUID: callerID, Valid: true},
+			RetentionUpdatedAt:          sql.NullTime{Time: now, Valid: true},
 		}))
 	dbMock.ExpectCommit()
 
@@ -172,7 +213,7 @@ func TestWorkspaceRetentionService_UpdateOwnerOverride(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(20), *result.MaxFileVersions)
 	assert.Equal(t, RetentionSourceWorkspace, result.MaxFileVersionsSource)
-	assert.Equal(t, int64(365), *result.VersionRetentionDays)
+	assert.Equal(t, int64(604800), result.VersionRetentionSeconds)
 	require.NotNil(t, result.UpdatedBy)
 	assert.Equal(t, callerID, *result.UpdatedBy)
 	require.NotNil(t, result.UpdatedAt)
@@ -192,9 +233,9 @@ func TestWorkspaceRetentionService_UpdateRejectsBoundAtomically(t *testing.T) {
 	planID := uuid.New()
 	now := time.Now()
 	plan := sqlc.Plan{
-		ID:                   planID,
-		MaxFileVersions:      sql.NullInt64{Int64: 10, Valid: true},
-		VersionRetentionDays: sql.NullInt64{Int64: 30, Valid: true},
+		ID:                      planID,
+		MaxFileVersions:         sql.NullInt64{Int64: 10, Valid: true},
+		VersionRetentionSeconds: 86400,
 	}
 	dbMock.ExpectBegin()
 	dbMock.ExpectQuery("LockWorkspace").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(workspaceID))
@@ -208,17 +249,17 @@ func TestWorkspaceRetentionService_UpdateRejectsBoundAtomically(t *testing.T) {
 	dbMock.ExpectQuery("GetWorkspaceRetentionPolicy").
 		WillReturnRows(workspaceRetentionPolicySQLRows(sqlc.GetWorkspaceRetentionPolicyRow{
 			OwnerID: ownerID, MaxFileVersions: sql.NullInt64{Int64: 5, Valid: true}, PlanMaxFileVersions: plan.MaxFileVersions,
-			PlanVersionRetentionDays: plan.VersionRetentionDays,
+			PlanVersionRetentionSeconds: sql.NullInt64{Int64: plan.VersionRetentionSeconds, Valid: true},
 		}))
 	dbMock.ExpectRollback()
 
 	_, err = svc.UpdateWorkspaceRetention(t.Context(), workspaceID, callerID, WorkspaceRetentionUpdateRequest{
-		MaxFileVersions:      OptionalNullableInt64{Set: true, Value: int64Ptr(8)},
-		VersionRetentionDays: OptionalNullableInt64{Set: true, Value: int64Ptr(31)},
+		MaxFileVersions:         OptionalNullableInt64{Set: true, Value: int64Ptr(8)},
+		VersionRetentionSeconds: OptionalNullableInt64{Set: true, Value: int64Ptr(86401)},
 	})
 	var validationErr *PlanValidationError
 	require.ErrorAs(t, err, &validationErr)
-	assert.Equal(t, "version_retention_days", validationErr.Field)
+	assert.Equal(t, "version_retention_seconds", validationErr.Field)
 	require.NoError(t, dbMock.ExpectationsWereMet())
 }
 
@@ -242,13 +283,13 @@ func TestWorkspaceRetentionService_UpdateRejectsEditorBeforeReads(t *testing.T) 
 
 func workspaceRetentionPolicySQLRows(policy sqlc.GetWorkspaceRetentionPolicyRow) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"owner_id", "max_file_versions", "version_retention_days",
+		"owner_id", "max_file_versions", "version_retention_seconds",
 		"retention_updated_by", "retention_updated_at",
-		"plan_max_file_versions", "plan_version_retention_days",
+		"plan_max_file_versions", "plan_version_retention_seconds",
 	}).AddRow(
-		policy.OwnerID, policy.MaxFileVersions, policy.VersionRetentionDays,
+		policy.OwnerID, policy.MaxFileVersions, policy.VersionRetentionSeconds,
 		policy.RetentionUpdatedBy, policy.RetentionUpdatedAt,
-		policy.PlanMaxFileVersions, policy.PlanVersionRetentionDays,
+		policy.PlanMaxFileVersions, policy.PlanVersionRetentionSeconds,
 	)
 }
 

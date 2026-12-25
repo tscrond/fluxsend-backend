@@ -103,6 +103,7 @@ func fileSQLRows(file sqlc.File) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
 		"owner_id", "storage_mapping", "created_at",
+		"version_retention_seconds", "retention_updated_by", "retention_updated_at",
 	}).AddRow(
 		file.ID,
 		file.FileName,
@@ -113,6 +114,9 @@ func fileSQLRows(file sqlc.File) *sqlmock.Rows {
 		file.OwnerID,
 		file.StorageMapping,
 		file.CreatedAt,
+		file.VersionRetentionSeconds,
+		file.RetentionUpdatedBy,
+		file.RetentionUpdatedAt,
 	)
 }
 
@@ -355,10 +359,10 @@ func TestFileService_CompleteUpload_HappyPath(t *testing.T) {
 			AddRow(false, false, false, int64(0), int64(0), int64(0), int64(1000)))
 	mock.ExpectQuery("LockFileByOwnerAndName|FROM files").
 		WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at\n")).
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO files (owner_id, file_name, file_type, size, md5_checksum, private_download_token, storage_mapping)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at\n")).
 		WithArgs(ownerID, "docs/report.pdf", sql.NullString{Valid: true, String: "application/pdf"}, sql.NullInt64{Valid: true, Int64: 8}, "multipart-etag-2", nonEmptyStringMatcher{}, storageMapping).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token", "owner_id", "storage_mapping", "created_at"}).
-			AddRow(int32(1), "docs/report.pdf", "application/pdf", int64(8), "multipart-etag-2", "private-token", ownerID, storageMapping, createdAt))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token", "owner_id", "storage_mapping", "created_at", "version_retention_seconds", "retention_updated_by", "retention_updated_at"}).
+			AddRow(int32(1), "docs/report.pdf", "application/pdf", int64(8), "multipart-etag-2", "private-token", ownerID, storageMapping, createdAt, nil, nil, nil))
 	mock.ExpectQuery("INSERT INTO file_versions").
 		WillReturnRows(fileVersionSQLRows(storageMapping, 1, 1, storageMapping.String(), 8, "multipart-etag-2", true, createdAt))
 	mock.ExpectQuery(regexp.QuoteMeta("UPDATE file_uploads\nSET\n  status = 'completed',\n  uploaded_size = $2,\n  result_version_id = $3,\n  updated_at = now()\nWHERE id = $1\n  AND status = 'uploading'\nRETURNING id\n")).
@@ -499,9 +503,10 @@ func TestFileService_Upload_CommitErrorRetainsObject(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
 			"owner_id", "storage_mapping", "created_at",
+			"version_retention_seconds", "retention_updated_by", "retention_updated_at",
 		}).AddRow(
 			int32(1), "doc.txt", sql.NullString{Valid: true, String: "text/plain"}, sql.NullInt64{Valid: true, Int64: 5},
-			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), time.Now(),
+			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), time.Now(), nil, nil, nil,
 		))
 	mock.ExpectQuery("INSERT INTO file_versions").
 		WillReturnRows(fileVersionSQLRows(uuid.New(), 1, 1, uuid.NewString(), 5, "md5", true, time.Now()))
@@ -562,9 +567,10 @@ func TestFileService_Upload_CreatesFirstVersion(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "file_name", "file_type", "size", "md5_checksum", "private_download_token",
 			"owner_id", "storage_mapping", "created_at",
+			"version_retention_seconds", "retention_updated_by", "retention_updated_at",
 		}).AddRow(
 			int32(1), "doc.txt", sql.NullString{Valid: true, String: "text/plain"}, sql.NullInt64{Valid: true, Int64: 5},
-			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), now,
+			"md5", sql.NullString{Valid: true, String: "token"}, ownerID, uuid.New(), now, nil, nil, nil,
 		))
 	versionIDCapture := &uuidCaptureMatcher{}
 	mock.ExpectQuery("INSERT INTO file_versions").

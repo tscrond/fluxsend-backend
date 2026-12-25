@@ -14,6 +14,97 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteExpiredVersionOperations = `-- name: DeleteExpiredVersionOperations :many
+WITH selected AS (
+  SELECT operation.id
+  FROM file_version_operations operation
+  LEFT JOIN files file ON file.id = operation.personal_file_id
+  LEFT JOIN workspace_files workspace_file ON workspace_file.id = operation.workspace_file_id
+  LEFT JOIN file_uploads upload ON upload.id = operation.target_upload_id
+  LEFT JOIN workspaces target_workspace
+    ON target_workspace.id = COALESCE(operation.workspace_id, workspace_file.workspace_id, upload.workspace_id)
+  LEFT JOIN workspaces workspace ON workspace.id = workspace_file.workspace_id
+  LEFT JOIN users owner ON owner.id = COALESCE(file.owner_id, target_workspace.owner_id, upload.owner_id)
+  LEFT JOIN plans plan ON plan.id = owner.plan_id
+  WHERE operation.id > $1::UUID
+    AND operation.created_at < $2::TIMESTAMPTZ
+      - (
+        CASE
+          WHEN file.id IS NOT NULL
+            THEN COALESCE(file.version_retention_seconds, plan.version_retention_seconds, 604800)
+          WHEN workspace_file.id IS NOT NULL
+            THEN COALESCE(
+              workspace_file.version_retention_seconds,
+              CASE
+                WHEN workspace.version_retention_seconds IS NOT NULL
+                  AND workspace.version_retention_seconds <= COALESCE(plan.version_retention_seconds, 604800)
+                  THEN workspace.version_retention_seconds
+              END,
+              plan.version_retention_seconds,
+              604800
+            )
+          WHEN target_workspace.id IS NOT NULL
+            THEN COALESCE(
+              CASE
+                WHEN target_workspace.version_retention_seconds IS NOT NULL
+                  AND target_workspace.version_retention_seconds <= COALESCE(plan.version_retention_seconds, 604800)
+                  THEN target_workspace.version_retention_seconds
+              END,
+              plan.version_retention_seconds,
+              604800
+            )
+          ELSE COALESCE(plan.version_retention_seconds, 604800)
+        END * INTERVAL '1 second'
+      )
+  ORDER BY operation.id
+  FOR UPDATE OF operation SKIP LOCKED
+  LIMIT $3
+),
+deleted AS (
+  DELETE FROM file_version_operations operation
+  USING selected
+  WHERE operation.id = selected.id
+  RETURNING operation.id, operation.created_at
+)
+SELECT id, created_at
+FROM deleted
+ORDER BY id
+`
+
+type DeleteExpiredVersionOperationsParams struct {
+	AfterID  uuid.UUID `json:"after_id"`
+	Now      time.Time `json:"now"`
+	RowLimit int32     `json:"row_limit"`
+}
+
+type DeleteExpiredVersionOperationsRow struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (q *Queries) DeleteExpiredVersionOperations(ctx context.Context, arg DeleteExpiredVersionOperationsParams) ([]DeleteExpiredVersionOperationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteExpiredVersionOperations, arg.AfterID, arg.Now, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteExpiredVersionOperationsRow
+	for rows.Next() {
+		var i DeleteExpiredVersionOperationsRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertVersionOperation = `-- name: InsertVersionOperation :execrows
 INSERT INTO file_version_operations (
   personal_file_id,
@@ -104,6 +195,94 @@ func (q *Queries) InsertVersionOperation(ctx context.Context, arg InsertVersionO
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listExpiredVersionOperations = `-- name: ListExpiredVersionOperations :many
+WITH evaluated AS (
+  SELECT
+    operation.id,
+    operation.created_at,
+    CASE
+      WHEN file.id IS NOT NULL
+        THEN COALESCE(file.version_retention_seconds, plan.version_retention_seconds, 604800)
+      WHEN workspace_file.id IS NOT NULL
+        THEN COALESCE(
+          workspace_file.version_retention_seconds,
+          CASE
+            WHEN workspace.version_retention_seconds IS NOT NULL
+              AND workspace.version_retention_seconds <= COALESCE(plan.version_retention_seconds, 604800)
+              THEN workspace.version_retention_seconds
+          END,
+          plan.version_retention_seconds,
+          604800
+        )
+      WHEN target_workspace.id IS NOT NULL
+        THEN COALESCE(
+          CASE
+            WHEN target_workspace.version_retention_seconds IS NOT NULL
+              AND target_workspace.version_retention_seconds <= COALESCE(plan.version_retention_seconds, 604800)
+              THEN target_workspace.version_retention_seconds
+          END,
+          plan.version_retention_seconds,
+          604800
+        )
+      ELSE COALESCE(plan.version_retention_seconds, 604800)
+    END::BIGINT AS effective_retention_seconds
+  FROM file_version_operations operation
+  LEFT JOIN files file ON file.id = operation.personal_file_id
+  LEFT JOIN workspace_files workspace_file ON workspace_file.id = operation.workspace_file_id
+  LEFT JOIN file_uploads upload ON upload.id = operation.target_upload_id
+  LEFT JOIN workspaces target_workspace
+    ON target_workspace.id = COALESCE(operation.workspace_id, workspace_file.workspace_id, upload.workspace_id)
+  LEFT JOIN workspaces workspace ON workspace.id = workspace_file.workspace_id
+  LEFT JOIN users owner ON owner.id = COALESCE(file.owner_id, target_workspace.owner_id, upload.owner_id)
+  LEFT JOIN plans plan ON plan.id = owner.plan_id
+  WHERE operation.id > $3::UUID
+)
+SELECT
+  id,
+  created_at,
+  effective_retention_seconds
+FROM evaluated
+WHERE created_at < $1::TIMESTAMPTZ
+  - (effective_retention_seconds * INTERVAL '1 second')
+ORDER BY id
+LIMIT $2
+`
+
+type ListExpiredVersionOperationsParams struct {
+	Now      time.Time `json:"now"`
+	RowLimit int32     `json:"row_limit"`
+	AfterID  uuid.UUID `json:"after_id"`
+}
+
+type ListExpiredVersionOperationsRow struct {
+	ID                        uuid.UUID `json:"id"`
+	CreatedAt                 time.Time `json:"created_at"`
+	EffectiveRetentionSeconds int64     `json:"effective_retention_seconds"`
+}
+
+func (q *Queries) ListExpiredVersionOperations(ctx context.Context, arg ListExpiredVersionOperationsParams) ([]ListExpiredVersionOperationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredVersionOperations, arg.Now, arg.RowLimit, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiredVersionOperationsRow
+	for rows.Next() {
+		var i ListExpiredVersionOperationsRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.EffectiveRetentionSeconds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPersonalVersionOperations = `-- name: ListPersonalVersionOperations :many

@@ -106,6 +106,7 @@ func BuildAPIServer(log *zap.SugaredLogger, apiConfig *config.APIServerConfig, r
 			Workspaces:         runtime.WorkspaceService,
 			WorkspaceFiles:     runtime.WorkspaceFileService,
 			WorkspaceRetention: runtime.WorkspaceRetention,
+			FileRetention:      runtime.FileRetention,
 			ApiKeys:            runtime.ApiKeyService,
 			PasswordAuth:       runtime.PasswordAuthService,
 		},

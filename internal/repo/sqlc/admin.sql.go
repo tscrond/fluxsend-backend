@@ -29,7 +29,7 @@ INSERT INTO plans (
     max_private_api_keys,
     max_workspace_api_keys,
     max_file_versions,
-    version_retention_days
+    version_retention_seconds
 )
 VALUES (
     $1,
@@ -48,7 +48,7 @@ VALUES (
     $14,
     $15
 )
-RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
+RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds
 `
 
 type CreatePlanAdminParams struct {
@@ -66,7 +66,7 @@ type CreatePlanAdminParams struct {
 	MaxPrivateApiKeys             int64         `json:"max_private_api_keys"`
 	MaxWorkspaceApiKeys           int64         `json:"max_workspace_api_keys"`
 	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
-	VersionRetentionDays          sql.NullInt64 `json:"version_retention_days"`
+	VersionRetentionSeconds       int64         `json:"version_retention_seconds"`
 }
 
 func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams) (Plan, error) {
@@ -85,7 +85,7 @@ func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams
 		arg.MaxPrivateApiKeys,
 		arg.MaxWorkspaceApiKeys,
 		arg.MaxFileVersions,
-		arg.VersionRetentionDays,
+		arg.VersionRetentionSeconds,
 	)
 	var i Plan
 	err := row.Scan(
@@ -105,7 +105,7 @@ func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }
@@ -152,7 +152,7 @@ func (q *Queries) GetUserAdminByID(ctx context.Context, id uuid.UUID) (GetUserAd
 }
 
 const listPlansAdmin = `-- name: ListPlansAdmin :many
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds
 FROM plans
 ORDER BY created_at DESC
 `
@@ -183,7 +183,7 @@ func (q *Queries) ListPlansAdmin(ctx context.Context) ([]Plan, error) {
 			&i.MaxPrivateApiKeys,
 			&i.MaxWorkspaceApiKeys,
 			&i.MaxFileVersions,
-			&i.VersionRetentionDays,
+			&i.VersionRetentionSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -298,13 +298,13 @@ SET
             THEN $16
         ELSE max_file_versions
     END,
-    version_retention_days = CASE
+    version_retention_seconds = CASE
         WHEN $17::BOOLEAN
             THEN $18
-        ELSE version_retention_days
+        ELSE version_retention_seconds
     END
 WHERE id = $14
-RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
+RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds
 `
 
 type UpdatePlanAdminParams struct {
@@ -324,8 +324,8 @@ type UpdatePlanAdminParams struct {
 	ID                            uuid.UUID     `json:"id"`
 	SetMaxFileVersions            bool          `json:"set_max_file_versions"`
 	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
-	SetVersionRetentionDays       bool          `json:"set_version_retention_days"`
-	VersionRetentionDays          sql.NullInt64 `json:"version_retention_days"`
+	SetVersionRetentionSeconds    bool          `json:"set_version_retention_seconds"`
+	VersionRetentionSeconds       sql.NullInt64 `json:"version_retention_seconds"`
 }
 
 func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams) (Plan, error) {
@@ -346,8 +346,8 @@ func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams
 		arg.ID,
 		arg.SetMaxFileVersions,
 		arg.MaxFileVersions,
-		arg.SetVersionRetentionDays,
-		arg.VersionRetentionDays,
+		arg.SetVersionRetentionSeconds,
+		arg.VersionRetentionSeconds,
 	)
 	var i Plan
 	err := row.Scan(
@@ -367,7 +367,7 @@ func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }

@@ -166,7 +166,7 @@ const createWorkspace = `-- name: CreateWorkspace :one
 INSERT INTO workspaces
 (slug, name, owner_id)
 VALUES ($1, $2, $3)
-RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type CreateWorkspaceParams struct {
@@ -185,7 +185,7 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 	)
@@ -253,7 +253,7 @@ func (q *Queries) CreateWorkspaceMember(ctx context.Context, arg CreateWorkspace
 const deleteWorkspace = `-- name: DeleteWorkspace :one
 DELETE FROM workspaces
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 func (q *Queries) DeleteWorkspace(ctx context.Context, id uuid.UUID) (Workspace, error) {
@@ -266,7 +266,7 @@ func (q *Queries) DeleteWorkspace(ctx context.Context, id uuid.UUID) (Workspace,
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 	)
@@ -449,7 +449,7 @@ func (q *Queries) GetWorkspaceById(ctx context.Context, id uuid.UUID) (GetWorksp
 }
 
 const getWorkspaceBySlug = `-- name: GetWorkspaceBySlug :one
-SELECT id, slug, name, owner_id, created_at, max_file_versions, version_retention_days, retention_updated_by, retention_updated_at FROM workspaces
+SELECT id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at FROM workspaces
 WHERE slug = $1
 `
 
@@ -463,7 +463,7 @@ func (q *Queries) GetWorkspaceBySlug(ctx context.Context, slug string) (Workspac
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 	)
@@ -683,11 +683,11 @@ const getWorkspaceRetentionPolicy = `-- name: GetWorkspaceRetentionPolicy :one
 SELECT
     w.owner_id,
     w.max_file_versions,
-    w.version_retention_days,
+    w.version_retention_seconds,
     w.retention_updated_by,
     w.retention_updated_at,
     p.max_file_versions AS plan_max_file_versions,
-    p.version_retention_days AS plan_version_retention_days
+    p.version_retention_seconds AS plan_version_retention_seconds
 FROM workspaces w
 JOIN users u ON u.id = w.owner_id
 LEFT JOIN plans p ON p.id = u.plan_id
@@ -695,13 +695,13 @@ WHERE w.id = $1
 `
 
 type GetWorkspaceRetentionPolicyRow struct {
-	OwnerID                  uuid.UUID     `json:"owner_id"`
-	MaxFileVersions          sql.NullInt64 `json:"max_file_versions"`
-	VersionRetentionDays     sql.NullInt64 `json:"version_retention_days"`
-	RetentionUpdatedBy       uuid.NullUUID `json:"retention_updated_by"`
-	RetentionUpdatedAt       sql.NullTime  `json:"retention_updated_at"`
-	PlanMaxFileVersions      sql.NullInt64 `json:"plan_max_file_versions"`
-	PlanVersionRetentionDays sql.NullInt64 `json:"plan_version_retention_days"`
+	OwnerID                     uuid.UUID     `json:"owner_id"`
+	MaxFileVersions             sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds     sql.NullInt64 `json:"version_retention_seconds"`
+	RetentionUpdatedBy          uuid.NullUUID `json:"retention_updated_by"`
+	RetentionUpdatedAt          sql.NullTime  `json:"retention_updated_at"`
+	PlanMaxFileVersions         sql.NullInt64 `json:"plan_max_file_versions"`
+	PlanVersionRetentionSeconds sql.NullInt64 `json:"plan_version_retention_seconds"`
 }
 
 func (q *Queries) GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID) (GetWorkspaceRetentionPolicyRow, error) {
@@ -710,11 +710,11 @@ func (q *Queries) GetWorkspaceRetentionPolicy(ctx context.Context, id uuid.UUID)
 	err := row.Scan(
 		&i.OwnerID,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 		&i.PlanMaxFileVersions,
-		&i.PlanVersionRetentionDays,
+		&i.PlanVersionRetentionSeconds,
 	)
 	return i, err
 }
@@ -763,7 +763,7 @@ const renameWorkspace = `-- name: RenameWorkspace :one
 UPDATE workspaces
 SET name = $2
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type RenameWorkspaceParams struct {
@@ -781,7 +781,7 @@ func (q *Queries) RenameWorkspace(ctx context.Context, arg RenameWorkspaceParams
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 	)
@@ -792,7 +792,7 @@ const renameWorkspaceWithSlug = `-- name: RenameWorkspaceWithSlug :one
 UPDATE workspaces
 SET name = $2, slug = $3
 WHERE id = $1
-RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+RETURNING id, slug, name, owner_id, created_at, max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 `
 
 type RenameWorkspaceWithSlugParams struct {
@@ -811,7 +811,7 @@ func (q *Queries) RenameWorkspaceWithSlug(ctx context.Context, arg RenameWorkspa
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 		&i.RetentionUpdatedBy,
 		&i.RetentionUpdatedAt,
 	)
@@ -838,17 +838,17 @@ func (q *Queries) UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorks
 const updateWorkspaceRetention = `-- name: UpdateWorkspaceRetention :exec
 UPDATE workspaces
 SET max_file_versions = $3,
-    version_retention_days = $4,
+    version_retention_seconds = $4,
     retention_updated_by = $2,
     retention_updated_at = now()
 WHERE id = $1
 `
 
 type UpdateWorkspaceRetentionParams struct {
-	ID                   uuid.UUID     `json:"id"`
-	RetentionUpdatedBy   uuid.NullUUID `json:"retention_updated_by"`
-	MaxFileVersions      sql.NullInt64 `json:"max_file_versions"`
-	VersionRetentionDays sql.NullInt64 `json:"version_retention_days"`
+	ID                      uuid.UUID     `json:"id"`
+	RetentionUpdatedBy      uuid.NullUUID `json:"retention_updated_by"`
+	MaxFileVersions         sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds sql.NullInt64 `json:"version_retention_seconds"`
 }
 
 func (q *Queries) UpdateWorkspaceRetention(ctx context.Context, arg UpdateWorkspaceRetentionParams) error {
@@ -856,7 +856,7 @@ func (q *Queries) UpdateWorkspaceRetention(ctx context.Context, arg UpdateWorksp
 		arg.ID,
 		arg.RetentionUpdatedBy,
 		arg.MaxFileVersions,
-		arg.VersionRetentionDays,
+		arg.VersionRetentionSeconds,
 	)
 	return err
 }

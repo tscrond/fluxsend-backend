@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -40,11 +41,11 @@ func TestSelectRetentionCandidates_AgeKeepsExactBoundary(t *testing.T) {
 		{VersionID: uuid.New(), VersionNumber: 2, Size: 10, CreatedAt: cutoff},
 		{VersionID: uuid.New(), VersionNumber: 1, Size: 10, CreatedAt: cutoff.Add(-time.Nanosecond)},
 	}
-	days := int64(2)
+	seconds := int64(2 * 24 * 60 * 60)
 
 	candidates, _ := selectRetentionCandidates(
 		versions,
-		RetentionPolicy{RetentionDays: &days},
+		RetentionPolicy{VersionRetentionSeconds: &seconds},
 		now,
 		nil,
 	)
@@ -54,10 +55,25 @@ func TestSelectRetentionCandidates_AgeKeepsExactBoundary(t *testing.T) {
 	assert.Equal(t, RetentionPolicyReasonAge, candidates[0].Reason)
 }
 
+func TestSelectRetentionCandidates_SubDaySecondsBoundary(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	seconds := int64(3600)
+	versions := []RetentionVersion{
+		{VersionID: uuid.New(), VersionNumber: 3, CreatedAt: now, IsCurrent: true},
+		{VersionID: uuid.New(), VersionNumber: 2, CreatedAt: now.Add(-time.Hour)},
+		{VersionID: uuid.New(), VersionNumber: 1, CreatedAt: now.Add(-time.Hour - time.Nanosecond)},
+	}
+
+	candidates, _ := selectRetentionCandidates(versions, RetentionPolicy{VersionRetentionSeconds: &seconds}, now, nil)
+
+	require.Len(t, candidates, 1)
+	assert.Equal(t, int32(1), candidates[0].VersionNumber)
+}
+
 func TestSelectRetentionCandidates_CombinedPoliciesUseUnion(t *testing.T) {
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	limit := int64(3)
-	days := int64(30)
+	seconds := int64(30 * 24 * 60 * 60)
 	versions := []RetentionVersion{
 		{VersionID: uuid.New(), VersionNumber: 4, Size: 10, CreatedAt: now, IsCurrent: true},
 		{VersionID: uuid.New(), VersionNumber: 3, Size: 10, CreatedAt: now.Add(-time.Hour)},
@@ -67,7 +83,7 @@ func TestSelectRetentionCandidates_CombinedPoliciesUseUnion(t *testing.T) {
 
 	candidates, _ := selectRetentionCandidates(
 		versions,
-		RetentionPolicy{MaxVersions: &limit, RetentionDays: &days},
+		RetentionPolicy{MaxVersions: &limit, VersionRetentionSeconds: &seconds},
 		now,
 		nil,
 	)
@@ -82,13 +98,13 @@ func TestSelectRetentionCandidates_CombinedPoliciesUseUnion(t *testing.T) {
 func TestSelectRetentionCandidates_AgeTiesUseVersionNumber(t *testing.T) {
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-72 * time.Hour)
-	days := int64(1)
+	seconds := int64(24 * 60 * 60)
 	versions := []RetentionVersion{
 		{VersionID: uuid.New(), VersionNumber: 3, Size: 10, CreatedAt: now, IsCurrent: true},
 		{VersionID: uuid.New(), VersionNumber: 2, Size: 10, CreatedAt: old},
 		{VersionID: uuid.New(), VersionNumber: 1, Size: 10, CreatedAt: old},
 	}
-	candidates, _ := selectRetentionCandidates(versions, RetentionPolicy{RetentionDays: &days}, now, nil)
+	candidates, _ := selectRetentionCandidates(versions, RetentionPolicy{VersionRetentionSeconds: &seconds}, now, nil)
 	require.Len(t, candidates, 2)
 	assert.Equal(t, int32(1), candidates[0].VersionNumber)
 	assert.Equal(t, int32(2), candidates[1].VersionNumber)
@@ -133,6 +149,34 @@ func TestSelectRetentionCandidates_DoesNotTreatWithoutCurrentAsDeletable(t *test
 	}
 	candidates, _ := selectRetentionCandidates(versions, RetentionPolicy{MaxVersions: &limit}, now, nil)
 	assert.Empty(t, candidates)
+}
+
+func TestSelectRetentionCandidatesByFile_FileOverrideWinsPerFile(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	baseSeconds := int64(86400)
+	fileSeconds := int64(3600)
+	firstFileID := int32(1)
+	secondFileID := int32(2)
+	versions := []RetentionVersion{
+		{VersionID: uuid.New(), PersonalFileID: &firstFileID, VersionNumber: 2, CreatedAt: now, IsCurrent: true, FileVersionRetentionSeconds: &fileSeconds},
+		{VersionID: uuid.New(), PersonalFileID: &firstFileID, VersionNumber: 1, CreatedAt: now.Add(-2 * time.Hour), FileVersionRetentionSeconds: &fileSeconds},
+		{VersionID: uuid.New(), PersonalFileID: &secondFileID, VersionNumber: 2, CreatedAt: now, IsCurrent: true},
+		{VersionID: uuid.New(), PersonalFileID: &secondFileID, VersionNumber: 1, CreatedAt: now.Add(-2 * time.Hour)},
+	}
+
+	candidates, _ := selectRetentionCandidatesByFile(
+		t.Context(), versions, RetentionPolicy{VersionRetentionSeconds: &baseSeconds}, now, nil,
+	)
+
+	require.Len(t, candidates, 1)
+	require.NotNil(t, candidates[0].PersonalFileID)
+	assert.Equal(t, firstFileID, *candidates[0].PersonalFileID)
+}
+
+func TestPolicyFromNulls_DefaultsToSevenDays(t *testing.T) {
+	policy := policyFromNulls(sql.NullInt64{}, sql.NullInt64{})
+	require.NotNil(t, policy.VersionRetentionSeconds)
+	assert.Equal(t, int64(604800), *policy.VersionRetentionSeconds)
 }
 
 func TestSelectAndCreateJobs_CancellationStopsBeforeMutation(t *testing.T) {

@@ -390,7 +390,7 @@ func (w *workspaceFileService) CompleteWorkspaceUpload(ctx context.Context, work
 				DefaultActorKind: "session",
 				DefaultActorID:   "",
 				Action:           VersionActionUploadComplete,
-				Target:           VersionOperationTarget{UploadID: &uploadID},
+				Target:           VersionOperationTarget{UploadID: &uploadID, WorkspaceID: &workspaceId},
 				Outcome:          outcome,
 				Reason:           reason,
 				Source:           "workspace_multipart_upload",

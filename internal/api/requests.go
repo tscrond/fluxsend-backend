@@ -104,6 +104,10 @@ type UpdateFileVersionCommentRequest struct {
 }
 
 type WorkspaceRetentionUpdateRequest struct {
-	MaxFileVersions      *int64 `json:"max_file_versions" extensions:"x-nullable" example:"25"`
-	VersionRetentionDays *int64 `json:"version_retention_days" extensions:"x-nullable" example:"180"`
+	MaxFileVersions         *int64 `json:"max_file_versions" extensions:"x-nullable" example:"25"`
+	VersionRetentionSeconds *int64 `json:"version_retention_seconds" extensions:"x-nullable" example:"604800"`
+}
+
+type FileRetentionUpdateRequest struct {
+	VersionRetentionSeconds *int64 `json:"version_retention_seconds" extensions:"x-nullable" example:"3600"`
 }

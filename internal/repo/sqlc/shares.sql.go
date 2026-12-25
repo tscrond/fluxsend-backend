@@ -148,7 +148,7 @@ func (q *Queries) GetExistingPublicShare(ctx context.Context, arg GetExistingPub
 }
 
 const getFileFromPrivateToken = `-- name: GetFileFromPrivateToken :one
-SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at FROM files WHERE private_download_token = $1
+SELECT id, file_name, file_type, size, md5_checksum, private_download_token, owner_id, storage_mapping, created_at, version_retention_seconds, retention_updated_by, retention_updated_at FROM files WHERE private_download_token = $1
 `
 
 func (q *Queries) GetFileFromPrivateToken(ctx context.Context, privateDownloadToken sql.NullString) (File, error) {
@@ -164,6 +164,9 @@ func (q *Queries) GetFileFromPrivateToken(ctx context.Context, privateDownloadTo
 		&i.OwnerID,
 		&i.StorageMapping,
 		&i.CreatedAt,
+		&i.VersionRetentionSeconds,
+		&i.RetentionUpdatedBy,
+		&i.RetentionUpdatedAt,
 	)
 	return i, err
 }

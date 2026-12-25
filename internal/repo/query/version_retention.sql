@@ -30,7 +30,8 @@ SELECT
   fv.size,
   fv.created_at,
   fv.is_current,
-  fv.storage_key
+  fv.storage_key,
+  f.version_retention_seconds AS file_version_retention_seconds
 FROM file_versions fv
 JOIN files f ON f.id = fv.personal_file_id
 LEFT JOIN file_version_retention_releases release ON release.version_id = fv.id
@@ -47,7 +48,8 @@ SELECT
   fv.size,
   fv.created_at,
   fv.is_current,
-  fv.storage_key
+  fv.storage_key,
+  wf.version_retention_seconds AS file_version_retention_seconds
 FROM file_versions fv
 JOIN workspace_files wf ON wf.id = fv.workspace_file_id
 LEFT JOIN file_version_retention_releases release ON release.version_id = fv.id
@@ -182,7 +184,7 @@ WITH ranked AS (
         AND current_version.is_current
     ) AS has_current,
     p.max_file_versions,
-    p.version_retention_days
+    COALESCE(f.version_retention_seconds, p.version_retention_seconds, 604800) AS version_retention_seconds
   FROM file_versions fv
   JOIN files f ON f.id = fv.personal_file_id
   JOIN users u ON u.id = f.owner_id
@@ -193,15 +195,14 @@ SELECT
   COUNT(*)::BIGINT AS versions,
   COALESCE(SUM(size), 0)::BIGINT AS bytes
 FROM ranked
-WHERE size > 0
-  AND created_at < sqlc.arg(now)::TIMESTAMPTZ
+WHERE created_at < sqlc.arg(now)::TIMESTAMPTZ
   AND has_current
   AND (
     (max_file_versions IS NOT NULL AND non_current_rank >= max_file_versions)
     OR (
-      version_retention_days IS NOT NULL
+      version_retention_seconds IS NOT NULL
       AND created_at < sqlc.arg(now)::TIMESTAMPTZ
-        - (version_retention_days * INTERVAL '1 day')
+        - (version_retention_seconds * INTERVAL '1 second')
     )
   );
 
@@ -221,8 +222,22 @@ WITH ranked AS (
       WHERE current_version.workspace_file_id = fv.workspace_file_id
         AND current_version.is_current
     ) AS has_current,
-    COALESCE(w.version_retention_days, p.version_retention_days) AS version_retention_days,
-    COALESCE(w.max_file_versions, p.max_file_versions) AS max_file_versions
+    COALESCE(
+      wf.version_retention_seconds,
+      CASE
+        WHEN w.version_retention_seconds IS NOT NULL
+          AND w.version_retention_seconds <= COALESCE(p.version_retention_seconds, 604800)
+          THEN w.version_retention_seconds
+      END,
+      p.version_retention_seconds,
+      604800
+    ) AS version_retention_seconds,
+    CASE
+      WHEN w.max_file_versions IS NOT NULL
+        AND (p.max_file_versions IS NULL OR w.max_file_versions <= p.max_file_versions)
+        THEN w.max_file_versions
+      ELSE p.max_file_versions
+    END AS max_file_versions
   FROM file_versions fv
   JOIN workspace_files wf ON wf.id = fv.workspace_file_id
   JOIN workspaces w ON w.id = wf.workspace_id
@@ -234,14 +249,13 @@ SELECT
   COUNT(*)::BIGINT AS versions,
   COALESCE(SUM(size), 0)::BIGINT AS bytes
 FROM ranked
-WHERE size > 0
-  AND created_at < sqlc.arg(now)::TIMESTAMPTZ
+WHERE created_at < sqlc.arg(now)::TIMESTAMPTZ
   AND has_current
   AND (
     (max_file_versions IS NOT NULL AND non_current_rank >= max_file_versions)
     OR (
-      version_retention_days IS NOT NULL
+      version_retention_seconds IS NOT NULL
       AND created_at < sqlc.arg(now)::TIMESTAMPTZ
-        - (version_retention_days * INTERVAL '1 day')
+        - (version_retention_seconds * INTERVAL '1 second')
     )
   );

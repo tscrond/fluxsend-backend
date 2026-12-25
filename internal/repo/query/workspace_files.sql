@@ -1,19 +1,19 @@
 -- name: CreateWorkspaceFile :one
 INSERT INTO workspace_files (id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at;
+RETURNING *;
 
 -- name: CreateWorkspaceFolder :one
 INSERT INTO workspace_files (id, workspace_id, uploaded_by, file_name, file_type, size, path)
 VALUES ($1, $2, $3, $4, 'inode/directory', 0, $5)
-RETURNING id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at;
+RETURNING *;
 
 -- name: GetWorkspaceFiles :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT *
 FROM workspace_files WHERE workspace_id = $1;
 
 -- name: GetWorkspaceFilesByPath :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT *
 FROM workspace_files WHERE workspace_id = $1 AND path = $2;
 
 -- name: GetWorkspaceFileByName :one
@@ -27,16 +27,16 @@ WHERE workspace_id = $1 AND path = $2 AND file_name = $3
 FOR UPDATE;
 
 -- name: GetWorkspaceFileById :one
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT *
 FROM workspace_files WHERE id = $1 AND workspace_id = $2;
 
 -- name: GetWorkspaceFoldersByPath :many
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT *
 FROM workspace_files
 WHERE workspace_id = $1 AND path = $2 AND file_type = 'inode/directory';
 
 -- name: GetWorkspaceFolderByPathAndName :one
-SELECT id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, created_at
+SELECT *
 FROM workspace_files
 WHERE workspace_id = $1 AND path = $2 AND file_name = $3 AND file_type = 'inode/directory';
 
