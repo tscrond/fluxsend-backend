@@ -379,9 +379,6 @@ func (s *fileVersionService) DeletePersonalVersion(ctx context.Context, userID u
 }
 
 func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
-	if err := validateVersionComment(comment); err != nil {
-		return nil, err
-	}
 	if s.repo == nil {
 		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
 	}
@@ -410,6 +407,9 @@ func (s *fileVersionService) UpdatePersonalVersionComment(ctx context.Context, u
 	}
 	current, currentErr := txq.GetCurrentPersonalFileVersion(ctx, sql.NullInt32{Int32: fileID, Valid: true})
 	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	if err := validateVersionComment(comment); err != nil {
 		return nil, err
 	}
 	version, err := txq.SetPersonalFileVersionComment(ctx, sqlc.SetPersonalFileVersionCommentParams{
@@ -785,9 +785,6 @@ func (s *fileVersionService) DeleteWorkspaceVersion(ctx context.Context, workspa
 }
 
 func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, workspaceID, fileID, versionID, callerID uuid.UUID, comment string, expectedCurrentVersionID *uuid.UUID) (*FileVersionResult, error) {
-	if err := validateVersionComment(comment); err != nil {
-		return nil, err
-	}
 	if s.repo == nil {
 		return nil, fmt.Errorf("updating a file version comment requires repository transaction support")
 	}
@@ -826,6 +823,9 @@ func (s *fileVersionService) UpdateWorkspaceVersionComment(ctx context.Context, 
 	}
 	current, currentErr := txq.GetCurrentWorkspaceFileVersion(ctx, uuid.NullUUID{UUID: fileID, Valid: true})
 	if err := ensureExpectedCurrentVersion(current, currentErr, expectedCurrentVersionID); err != nil {
+		return nil, err
+	}
+	if err := validateVersionComment(comment); err != nil {
 		return nil, err
 	}
 	version, err := txq.SetWorkspaceFileVersionComment(ctx, sqlc.SetWorkspaceFileVersionCommentParams{

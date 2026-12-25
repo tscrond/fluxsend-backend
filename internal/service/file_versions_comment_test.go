@@ -119,7 +119,7 @@ func TestFileVersionService_UpdateWorkspaceVersionCommentRequiresWriter(t *testi
 		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("viewer"))
 	dbMock.ExpectRollback()
 
-	_, err = svc.UpdateWorkspaceVersionComment(t.Context(), workspaceID, fileID, versionID, callerID, "approved", nil)
+	_, err = svc.UpdateWorkspaceVersionComment(t.Context(), workspaceID, fileID, versionID, callerID, "line\nnot allowed", nil)
 	assert.ErrorIs(t, err, ErrWsForbidden)
 	require.NoError(t, dbMock.ExpectationsWereMet())
 }
