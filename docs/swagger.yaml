@@ -1371,11 +1371,8 @@ definitions:
     type: object
   service.FileTreeEntry:
     properties:
-<<<<<<< Updated upstream
       created_at:
         type: string
-=======
->>>>>>> Stashed changes
       current_version_number:
         type: integer
       file_type:

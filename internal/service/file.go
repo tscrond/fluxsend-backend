@@ -31,10 +31,7 @@ type FileTreeEntry struct {
 	FileType             string `json:"file_type"`
 	Size                 int64  `json:"size"`
 	MD5Checksum          string `json:"md5_checksum"`
-<<<<<<< Updated upstream
 	CreatedAt            string `json:"created_at"`
-=======
->>>>>>> Stashed changes
 	CurrentVersionNumber int32  `json:"current_version_number"`
 }
 
@@ -806,10 +803,7 @@ func (s *fileService) GetFilesTree(ctx context.Context, userID uuid.UUID, path s
 			FileType:             f.FileType.String,
 			Size:                 f.Size.Int64,
 			MD5Checksum:          f.Md5Checksum,
-<<<<<<< Updated upstream
 			CreatedAt:            f.CreatedAt.String(),
-=======
->>>>>>> Stashed changes
 			CurrentVersionNumber: f.CurrentVersionNumber,
 		})
 	}
