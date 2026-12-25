@@ -40,3 +40,32 @@ Each created workspace share counts once against the workspace owner's daily `ma
 Resolution returns a short-lived signed or proxy URL. Pass the optional password as `{"password":"..."}`. Expired, revoked, blocked, and deleted-pinned shares do not resolve. A public route never resolves a targeted share.
 
 Workspace API keys need `workspaces:shares:read` to list, `workspaces:shares:write` to create, or `workspaces:shares:delete` to revoke. The key must also be bound to the route workspace.
+
+# Send-me links
+
+Send-me links are workspace-scoped, upload-only public links. Anyone holding an active link token can upload files without signing in; recipients can never browse, preview, or download workspace files or members. Links are associated with their creator, a unique unguessable token, and a canonical destination folder. Public links use the `/send/{token}` namespace.
+
+## Manage links
+
+All management routes require workspace share capability and are denied with `403` for other members.
+
+- Create: `POST /api/workspaces/{workspace_id}/send-me-links` with `{"destination_folder":"/Inbox","duration":"24h"}`. Both fields are optional; the folder defaults to `/` and an omitted or empty duration never expires. Invalid folders return `400 invalid_destination_folder`; invalid or negative durations return `400 invalid_duration`.
+- List: `GET /api/workspaces/{workspace_id}/send-me-links` returns active, expired, and revoked links newest first, including `status`, creator email, `upload_count`, and `last_uploaded_at`.
+- Revoke: `POST /api/workspaces/{workspace_id}/send-me-links/{link_id}/revoke` sets `revoked_at` and returns the link with `status: "revoked"`. Missing, other-workspace, or already-revoked links return `404 send_me_link_not_found`.
+- Upload history: `GET /api/workspaces/{workspace_id}/send-me-links/{link_id}/uploads` returns completed uploads newest first.
+
+`status` is derived as `revoked` when `revoked_at` is set, otherwise `expired` when `expires_at` is in the past, otherwise `active`.
+
+## Public upload flow
+
+No authentication is required for these routes:
+
+- Metadata: `GET /api/send-me/info/{token}` returns `status`, `destination_folder`, `workspace_name`, optional `expires_at`, and the owner workspace plan's `max_file_size_bytes` (`0` means unlimited). Unknown tokens return `404 send_me_link_not_found`.
+- Initialize: `POST /api/send-me/{token}/uploads` with `{"filename":"report.pdf","size":104857600,"content_type":"application/pdf"}`. Any `folder` field is ignored; files always go to the link destination folder.
+- Upload parts: `POST` or `PUT /api/send-me/{token}/uploads/{upload_id}/parts/{part_id}` with raw chunk bytes and `Content-Length`.
+- Complete: `POST /api/send-me/{token}/uploads/{upload_id}/complete`.
+- Abort: `DELETE /api/send-me/{token}/uploads/{upload_id}`.
+
+Expired tokens return `410 send_me_link_expired`; revoked tokens return `410 send_me_link_revoked` on every upload step. Uploads enforce safe single-segment filenames (`400 invalid_file_name`), positive sizes (`400 invalid_file_size`), the owner plan's per-file limit (`413 file_too_large`), and workspace file-count and storage quotas (`429 exceeded_plan_limits`).
+
+Completed uploads are stored in the destination workspace folder, appear in the workspace file browser, and create a new version when a file with the same name already exists there. Each completion is recorded in the link's upload history with its timestamp, workspace file, and version.

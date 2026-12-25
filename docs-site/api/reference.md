@@ -49,6 +49,20 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/files/{file_id}/versions/{version_id} | Delete personal file version | Permanently deletes a non-current personal file version. This action is irreversible. |
 | POST | /api/files/uploads/{upload_id}/parts/{part_id} | Upload personal file multipart part | Uploads one raw chunk for a personal multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
+## Send-me Links
+
+| Method | Path | Summary | Description |
+| --- | --- | --- | --- |
+| GET | /api/workspaces/{workspace_id}/send-me-links | List send-me links | Lists active, expired, and revoked send-me links in a workspace. Requires workspace share capability. |
+| POST | /api/workspaces/{workspace_id}/send-me-links | Create send-me link | Creates a shareable upload-only link for a workspace destination folder. Requires workspace share capability. |
+| POST | /api/send-me/{token}/uploads | Initialize send-me upload | Creates a resumable multipart upload through an active send-me link. The link destination folder is always used. |
+| GET | /api/send-me/info/{token} | Get public send-me link info | Returns upload-link status and destination metadata without authentication. Never exposes workspace files or members. |
+| GET | /api/workspaces/{workspace_id}/send-me-links/{link_id}/uploads | List send-me link uploads | Returns completed uploads for a send-me link, newest first. Requires workspace share capability. |
+| POST | /api/workspaces/{workspace_id}/send-me-links/{link_id}/revoke | Revoke send-me link | Revokes an active send-me link in a workspace. Requires workspace share capability. |
+| POST | /api/send-me/{token}/uploads/{upload_id}/complete | Complete send-me upload | Finalizes a send-me multipart upload, publishes a workspace file version in the link destination folder, and records upload history. |
+| DELETE | /api/send-me/{token}/uploads/{upload_id} | Abort send-me upload | Aborts an incomplete send-me multipart upload and releases its uploaded parts. |
+| POST | /api/send-me/{token}/uploads/{upload_id}/parts/{part_id} | Upload send-me multipart part | Uploads one raw chunk for a send-me multipart upload. POST is the canonical method; PUT is also accepted. |
+
 ## Sharing
 
 | Method | Path | Summary | Description |

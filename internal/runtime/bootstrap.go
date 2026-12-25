@@ -30,6 +30,7 @@ type baseRuntime struct {
 	WorkspaceService       service.WorkspaceService
 	WorkspaceFileService   service.WorkspaceFileService
 	WorkspaceShareService  service.WorkspaceShareService
+	SendMeService          service.SendMeService
 	WorkspaceRetention     service.WorkspaceRetentionService
 	FileRetention          service.FileRetentionService
 	VersionRetention       *service.VersionRetentionService
@@ -145,6 +146,15 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 		baseConfig.FrontendEndpoint,
 		operationRecorder,
 	)
+	sendMeSvc := service.NewSendMeService(
+		log,
+		repository.Queries(),
+		repository,
+		bucketHandler,
+		baseConfig.BackendEndpoint,
+		baseConfig.FrontendEndpoint,
+		operationRecorder,
+	)
 	workspaceRetentionSvc := service.NewWorkspaceRetentionService(log, repository.Queries(), repository)
 	fileRetentionSvc := service.NewFileRetentionService(log, repository.Queries(), repository)
 	versionOperationsSvc := service.NewVersionOperationHistoryService(log, repository.Queries())
@@ -181,6 +191,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 		WorkspaceService:       workspaceSvc,
 		WorkspaceFileService:   workspaceFileSvc,
 		WorkspaceShareService:  workspaceShareSvc,
+		SendMeService:          sendMeSvc,
 		WorkspaceRetention:     workspaceRetentionSvc,
 		FileRetention:          fileRetentionSvc,
 		VersionRetention:       versionRetentionSvc,
