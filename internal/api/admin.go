@@ -212,7 +212,10 @@ func (s *AdminServer) updatePlanHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(plan)
+	_ = json.NewEncoder(w).Encode(struct {
+		service.PlanResult
+		Status string `json:"status"`
+	}{PlanResult: plan, Status: "ok"})
 }
 
 func (s *AdminServer) capacityHandler(w http.ResponseWriter, r *http.Request) {
