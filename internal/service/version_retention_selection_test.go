@@ -94,7 +94,7 @@ func TestSelectRetentionCandidates_AgeTiesUseVersionNumber(t *testing.T) {
 	assert.Equal(t, int32(2), candidates[1].VersionNumber)
 }
 
-func TestSelectRetentionCandidates_NeverDeletesCurrentEmptyFutureOrProtected(t *testing.T) {
+func TestSelectRetentionCandidates_NeverDeletesCurrentFutureOrProtected(t *testing.T) {
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	limit := int64(1)
 	versions := []RetentionVersion{
@@ -115,9 +115,13 @@ func TestSelectRetentionCandidates_NeverDeletesCurrentEmptyFutureOrProtected(t *
 		},
 	)
 
-	require.Len(t, candidates, 2)
-	assert.Equal(t, []int32{1, 2}, []int32{candidates[0].VersionNumber, candidates[1].VersionNumber})
-	assert.Equal(t, 3, skipped)
+	require.Len(t, candidates, 3)
+	assert.Equal(t, []int32{1, 2, 5}, []int32{
+		candidates[0].VersionNumber,
+		candidates[1].VersionNumber,
+		candidates[2].VersionNumber,
+	})
+	assert.Equal(t, 2, skipped)
 }
 
 func TestSelectRetentionCandidates_DoesNotTreatWithoutCurrentAsDeletable(t *testing.T) {

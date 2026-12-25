@@ -9,7 +9,7 @@ CREATE TABLE file_version_retention_releases (
   workspace_id UUID,
   bucket TEXT NOT NULL CHECK (btrim(bucket) <> ''),
   storage_key TEXT NOT NULL CHECK (btrim(storage_key) <> ''),
-  size BIGINT NOT NULL CHECK (size > 0),
+  size BIGINT NOT NULL CHECK (size >= 0),
   state TEXT NOT NULL DEFAULT 'releasing' CHECK (state IN ('releasing', 'retry')),
   claim_token UUID NOT NULL,
   lease_expires_at TIMESTAMPTZ NOT NULL,

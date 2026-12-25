@@ -807,7 +807,7 @@ func selectRetentionCandidates(
 	skipped := 0
 	for _, version := range nonCurrent {
 		candidate := retentionCandidate(version)
-		if version.Size <= 0 || version.CreatedAt.After(now) || (protected != nil && protected(candidate)) {
+		if version.CreatedAt.After(now) || (protected != nil && protected(candidate)) {
 			skipped++
 			continue
 		}

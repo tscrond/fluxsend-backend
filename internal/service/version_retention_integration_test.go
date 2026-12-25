@@ -42,6 +42,31 @@ func TestVersionRetention_DryRunDoesNotMutate(t *testing.T) {
 	assertPersonalRetentionState(t, db, ownerID, fileID, 4, 0, 0)
 }
 
+func TestVersionRetention_ZeroByteHistoryIsRemovedWithoutReportingBytes(t *testing.T) {
+	db := openVersionTestDB(t)
+	ownerID, fileID, _ := seedPersonalRetentionVersions(t, db, 2, 1)
+	_, err := db.Exec(`
+		UPDATE file_versions
+		SET size = 0
+		WHERE personal_file_id = $1 AND version_number = 1`, fileID)
+	require.NoError(t, err)
+
+	ctrl := gomock.NewController(t)
+	storage := mocks.NewMockObjectStorage(ctrl)
+	storage.EXPECT().GetBucketBaseName().Return("bucket").AnyTimes()
+	storage.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+	svc := NewVersionRetentionService(zap.NewNop().Sugar(), sqlc.New(db), testRetentionRepository{db: db}, storage, VersionRetentionOptions{
+		BatchSize: 10, MaxBytes: 1000,
+	})
+
+	result, err := svc.RunOnce(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), result.Deleted)
+	assert.Zero(t, result.Bytes)
+	assertPersonalRetentionState(t, db, ownerID, fileID, 1, 0, 1)
+}
+
 func TestVersionRetention_TwoWorkersDeleteEachCandidateOnce(t *testing.T) {
 	db := openVersionTestDB(t)
 	ownerID, fileID, _ := seedPersonalRetentionVersions(t, db, 4, 2)
