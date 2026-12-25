@@ -2676,11 +2676,12 @@ func (mr *MockQuerierMockRecorder) UpdatePasswordCredentials(ctx, arg any) *gomo
 }
 
 // UpdatePlanAdmin mocks base method.
-func (m *MockQuerier) UpdatePlanAdmin(ctx context.Context, arg sqlc.UpdatePlanAdminParams) error {
+func (m *MockQuerier) UpdatePlanAdmin(ctx context.Context, arg sqlc.UpdatePlanAdminParams) (sqlc.Plan, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpdatePlanAdmin", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(sqlc.Plan)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpdatePlanAdmin indicates an expected call of UpdatePlanAdmin.

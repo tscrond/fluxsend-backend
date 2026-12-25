@@ -195,7 +195,7 @@ type Querier interface {
 	UpdateFileUploadParts(ctx context.Context, arg UpdateFileUploadPartsParams) error
 	UpdateNoteForFile(ctx context.Context, arg UpdateNoteForFileParams) (Note, error)
 	UpdatePasswordCredentials(ctx context.Context, arg UpdatePasswordCredentialsParams) (PasswordCredential, error)
-	UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams) error
+	UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams) (Plan, error)
 	UpdatePrivateDownloadToken(ctx context.Context, arg UpdatePrivateDownloadTokenParams) error
 	UpdateResendAvailableAt(ctx context.Context, arg UpdateResendAvailableAtParams) (EmailVerificationChallenge, error)
 	UpdateUserBucketNameById(ctx context.Context, arg UpdateUserBucketNameByIdParams) error

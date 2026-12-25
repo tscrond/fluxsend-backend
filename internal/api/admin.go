@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -65,6 +66,7 @@ func (s *AdminServer) registerAdminRoutes(r chi.Router) {
 	r.With(adminUserMiddleware).Delete("/users/{user_id}", s.deleteUserHandler)
 	r.With(adminUserMiddleware).Post("/users/{user_id}/plan", s.assignPlanHandler)
 	r.With(adminUserMiddleware).Get("/plans", s.listPlansHandler)
+	r.With(adminUserMiddleware).Get("/plans/{plan_id}", s.getPlanHandler)
 	r.With(adminUserMiddleware).Post("/plans", s.createPlanHandler)
 	r.With(adminUserMiddleware).Put("/plans/{plan_id}", s.updatePlanHandler)
 	r.With(adminUserMiddleware).Get("/capacity", s.capacityHandler)
@@ -163,6 +165,21 @@ func (s *AdminServer) listPlansHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(plans)
 }
 
+func (s *AdminServer) getPlanHandler(w http.ResponseWriter, r *http.Request) {
+	planID, err := uuid.Parse(chi.URLParam(r, "plan_id"))
+	if err != nil {
+		http.Error(w, "invalid plan id", http.StatusBadRequest)
+		return
+	}
+	plan, err := s.AdminService.GetPlan(r.Context(), planID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(plan)
+}
+
 func (s *AdminServer) createPlanHandler(w http.ResponseWriter, r *http.Request) {
 	var req service.CreatePlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -171,7 +188,7 @@ func (s *AdminServer) createPlanHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	plan, err := s.AdminService.CreatePlan(r.Context(), req)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writePlanError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -189,12 +206,13 @@ func (s *AdminServer) updatePlanHandler(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "invalid request payload", http.StatusBadRequest)
 		return
 	}
-	if err := s.AdminService.UpdatePlan(r.Context(), planID, req); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	plan, err := s.AdminService.UpdatePlan(r.Context(), planID, req)
+	if err != nil {
+		writePlanError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(plan)
 }
 
 func (s *AdminServer) capacityHandler(w http.ResponseWriter, r *http.Request) {
@@ -205,4 +223,13 @@ func (s *AdminServer) capacityHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(capacity)
+}
+
+func writePlanError(w http.ResponseWriter, err error) {
+	var validationErr *service.PlanValidationError
+	if errors.As(err, &validationErr) {
+		http.Error(w, validationErr.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
