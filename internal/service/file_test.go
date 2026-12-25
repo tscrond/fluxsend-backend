@@ -135,6 +135,7 @@ func TestFileService_GetFilesTree_HappyPath(t *testing.T) {
 			FileType:             sql.NullString{Valid: true, String: "text/plain"},
 			Size:                 sql.NullInt64{Valid: true, Int64: 512},
 			Md5Checksum:          "abc123",
+			CreatedAt:            time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC),
 			CurrentVersionNumber: 4,
 		},
 		{FileName: "imgs/photo.jpg", FileType: sql.NullString{Valid: true, String: "image/jpeg"}, Size: sql.NullInt64{Valid: true, Int64: 1024}, Md5Checksum: "def456", CurrentVersionNumber: 1},
@@ -148,6 +149,7 @@ func TestFileService_GetFilesTree_HappyPath(t *testing.T) {
 	assert.Equal(t, "", tree.Path)
 	assert.Len(t, tree.Files, 1)
 	assert.Equal(t, "doc.txt", tree.Files[0].Name)
+	assert.Equal(t, "2026-12-25 12:00:00 +0000 UTC", tree.Files[0].CreatedAt)
 	assert.Equal(t, int32(4), tree.Files[0].CurrentVersionNumber)
 	assert.Len(t, tree.Folders, 1)
 	assert.Equal(t, "imgs", tree.Folders[0])
