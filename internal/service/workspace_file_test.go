@@ -101,15 +101,16 @@ func TestWorkspaceFileService_GetWorkspaceFilesTree_HappyPath(t *testing.T) {
 		sqlc.GetWorkspaceFilesAtPathWithUploadersParams{WorkspaceID: wsID, Path: "/"}).
 		Return([]sqlc.GetWorkspaceFilesAtPathWithUploadersRow{
 			{
-				ID:            fileID,
-				FileName:      "report.pdf",
-				FileType:      sql.NullString{Valid: true, String: "application/pdf"},
-				Size:          1024,
-				Md5Checksum:   sql.NullString{Valid: true, String: "abc123"},
-				UploadedBy:    uploader,
-				UploaderEmail: "alice@example.com",
-				CreatedAt:     now,
-				Path:          "/",
+				ID:                   fileID,
+				FileName:             "report.pdf",
+				FileType:             sql.NullString{Valid: true, String: "application/pdf"},
+				Size:                 1024,
+				Md5Checksum:          sql.NullString{Valid: true, String: "abc123"},
+				UploadedBy:           uploader,
+				UploaderEmail:        "alice@example.com",
+				CreatedAt:            now,
+				Path:                 "/",
+				CurrentVersionNumber: 3,
 			},
 		}, nil)
 
@@ -119,6 +120,7 @@ func TestWorkspaceFileService_GetWorkspaceFilesTree_HappyPath(t *testing.T) {
 	require.Len(t, tree.Files, 1)
 	assert.Equal(t, "report.pdf", tree.Files[0].Name)
 	assert.Equal(t, "alice@example.com", tree.Files[0].UploadedByEmail)
+	assert.Equal(t, int32(3), tree.Files[0].CurrentVersionNumber)
 	assert.Empty(t, tree.Folders)
 }
 

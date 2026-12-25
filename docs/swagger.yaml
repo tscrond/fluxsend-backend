@@ -1371,6 +1371,10 @@ definitions:
     type: object
   service.FileTreeEntry:
     properties:
+      created_at:
+        type: string
+      current_version_number:
+        type: integer
       file_type:
         type: string
       id:
@@ -1636,6 +1640,8 @@ definitions:
     properties:
       created_at:
         type: string
+      current_version_number:
+        type: integer
       file_type:
         type: string
       id:

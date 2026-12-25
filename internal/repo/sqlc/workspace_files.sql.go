@@ -247,9 +247,13 @@ func (q *Queries) GetWorkspaceFiles(ctx context.Context, workspaceID uuid.UUID) 
 const getWorkspaceFilesAtPathWithUploaders = `-- name: GetWorkspaceFilesAtPathWithUploaders :many
 SELECT wf.id, wf.workspace_id, wf.uploaded_by, wf.file_name, wf.file_type,
        wf.size, wf.md5_checksum, wf.path, wf.created_at,
-       COALESCE(u.user_email, '') AS uploader_email
+       COALESCE(u.user_email, '') AS uploader_email,
+       COALESCE(fv.version_number, 0)::INTEGER AS current_version_number
 FROM workspace_files wf
 LEFT JOIN users u ON u.id = wf.uploaded_by
+LEFT JOIN file_versions fv
+  ON fv.workspace_file_id = wf.id
+ AND fv.is_current
 WHERE wf.workspace_id = $1 AND wf.file_type != 'inode/directory'
   AND (wf.path = $2 OR wf.path LIKE $2 || '/%')
 `
@@ -260,16 +264,17 @@ type GetWorkspaceFilesAtPathWithUploadersParams struct {
 }
 
 type GetWorkspaceFilesAtPathWithUploadersRow struct {
-	ID            uuid.UUID      `json:"id"`
-	WorkspaceID   uuid.UUID      `json:"workspace_id"`
-	UploadedBy    uuid.UUID      `json:"uploaded_by"`
-	FileName      string         `json:"file_name"`
-	FileType      sql.NullString `json:"file_type"`
-	Size          int64          `json:"size"`
-	Md5Checksum   sql.NullString `json:"md5_checksum"`
-	Path          string         `json:"path"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UploaderEmail string         `json:"uploader_email"`
+	ID                   uuid.UUID      `json:"id"`
+	WorkspaceID          uuid.UUID      `json:"workspace_id"`
+	UploadedBy           uuid.UUID      `json:"uploaded_by"`
+	FileName             string         `json:"file_name"`
+	FileType             sql.NullString `json:"file_type"`
+	Size                 int64          `json:"size"`
+	Md5Checksum          sql.NullString `json:"md5_checksum"`
+	Path                 string         `json:"path"`
+	CreatedAt            time.Time      `json:"created_at"`
+	UploaderEmail        string         `json:"uploader_email"`
+	CurrentVersionNumber int32          `json:"current_version_number"`
 }
 
 func (q *Queries) GetWorkspaceFilesAtPathWithUploaders(ctx context.Context, arg GetWorkspaceFilesAtPathWithUploadersParams) ([]GetWorkspaceFilesAtPathWithUploadersRow, error) {
@@ -292,6 +297,7 @@ func (q *Queries) GetWorkspaceFilesAtPathWithUploaders(ctx context.Context, arg 
 			&i.Path,
 			&i.CreatedAt,
 			&i.UploaderEmail,
+			&i.CurrentVersionNumber,
 		); err != nil {
 			return nil, err
 		}

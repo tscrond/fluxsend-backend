@@ -56,14 +56,15 @@ type WorkspaceFolderResult struct {
 }
 
 type WorkspaceFileTreeEntry struct {
-	ID              uuid.UUID `json:"id"`
-	Name            string    `json:"name"`
-	FileType        string    `json:"file_type"`
-	Size            int64     `json:"size"`
-	MD5Checksum     string    `json:"md5_checksum"`
-	UploadedBy      uuid.UUID `json:"uploaded_by"`
-	UploadedByEmail string    `json:"uploaded_by_email"`
-	CreatedAt       string    `json:"created_at"`
+	ID                   uuid.UUID `json:"id"`
+	Name                 string    `json:"name"`
+	FileType             string    `json:"file_type"`
+	Size                 int64     `json:"size"`
+	MD5Checksum          string    `json:"md5_checksum"`
+	UploadedBy           uuid.UUID `json:"uploaded_by"`
+	UploadedByEmail      string    `json:"uploaded_by_email"`
+	CreatedAt            string    `json:"created_at"`
+	CurrentVersionNumber int32     `json:"current_version_number"`
 }
 
 type WorkspaceFolderTreeEntry struct {
@@ -842,14 +843,15 @@ func (w *workspaceFileService) GetWorkspaceFilesTree(ctx context.Context, worksp
 			continue
 		}
 		files = append(files, WorkspaceFileTreeEntry{
-			ID:              entry.ID,
-			Name:            entry.FileName,
-			FileType:        entry.FileType.String,
-			Size:            entry.Size,
-			MD5Checksum:     entry.Md5Checksum.String,
-			UploadedBy:      entry.UploadedBy,
-			UploadedByEmail: entry.UploaderEmail,
-			CreatedAt:       entry.CreatedAt.String(),
+			ID:                   entry.ID,
+			Name:                 entry.FileName,
+			FileType:             entry.FileType.String,
+			Size:                 entry.Size,
+			MD5Checksum:          entry.Md5Checksum.String,
+			UploadedBy:           entry.UploadedBy,
+			UploadedByEmail:      entry.UploaderEmail,
+			CreatedAt:            entry.CreatedAt.String(),
+			CurrentVersionNumber: entry.CurrentVersionNumber,
 		})
 	}
 
