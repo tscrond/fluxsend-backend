@@ -36,12 +36,14 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/files/delete/batch | Delete multiple files | Deletes several personal files in one request. |
 | DELETE | /api/files/delete | Delete a file | Deletes a file from the authenticated user's personal storage. |
 | GET | /api/files/{file_id}/versions | List personal file versions | Returns immutable versions of a personal file, newest first. |
+| GET | /api/files/{file_id}/version-operations | List personal file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
 | GET | /api/files/{checksum}/note | Get file note | Returns the note content for a file identified by checksum and file name. |
 | PUT | /api/files/{checksum}/note | Edit file note | Updates or creates the note for a file identified by checksum and file name. |
 | POST | /api/files/uploads/{upload_id}/complete | Complete personal file multipart upload | Finalizes a personal multipart upload after all parts have been uploaded and creates the file. |
 | DELETE | /api/files/uploads/{upload_id} | Abort personal file multipart upload | Aborts an incomplete personal multipart upload and releases its uploaded parts. |
 | POST | /api/files/{file_id}/versions/{version_id}/restore | Restore personal file version | Creates a new immutable current version from a retained version. |
 | GET | /api/files/{file_id}/versions/{version_id} | Get personal file version | Returns immutable metadata for one retained personal-file version. |
+| PATCH | /api/files/{file_id}/versions/{version_id} | Update personal file version comment | Sets or clears a comment without changing the version's content, number, or current marker. The comment is limited to 500 Unicode characters and cannot contain control characters. |
 | DELETE | /api/files/{file_id}/versions/{version_id} | Delete personal file version | Permanently deletes a non-current personal file version. This action is irreversible. |
 | POST | /api/files/uploads/{upload_id}/parts/{part_id} | Upload personal file multipart part | Uploads one raw chunk for a personal multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
@@ -84,10 +86,12 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | GET | /api/workspaces/{workspace_id}/files/download | Download workspace file | Creates a signed download URL for a workspace file and redirects or proxies based on mode. |
 | DELETE | /api/workspaces/{workspace_id}/files/delete | Delete workspace file | Deletes a workspace file when the caller has write access. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/versions | List workspace file versions | Returns immutable versions of a workspace file, newest first. |
+| GET | /api/workspaces/{workspace_id}/files/{file_id}/version-operations | List workspace file version operations | Returns newest-first version operation history with an opaque pagination cursor. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/complete | Complete workspace file multipart upload | Finalizes a workspace multipart upload after all parts have been uploaded and creates the file. |
 | DELETE | /api/workspaces/{workspace_id}/files/uploads/{upload_id} | Abort workspace file multipart upload | Aborts an incomplete workspace multipart upload and releases its uploaded parts. |
 | POST | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore | Restore workspace file version | Creates a new immutable current version from a retained version. |
 | GET | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Get workspace file version | Returns immutable metadata for one retained workspace-file version. |
+| PATCH | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Update workspace file version comment | Sets or clears a comment without changing the version's content, number, or current marker. The comment is limited to 500 Unicode characters and cannot contain control characters. |
 | DELETE | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Delete workspace file version | Permanently deletes a non-current workspace file version. This action is irreversible. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id} | Upload workspace file multipart part | Uploads one raw chunk for a workspace multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
@@ -108,5 +112,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | GET | /api/workspaces/invites | List workspace invites | Returns pending invites for a workspace when the caller is allowed to view them. |
 | DELETE | /api/workspaces/delete | Delete workspace | Deletes a workspace owned by the authenticated user. |
 | POST | /api/workspaces/create | Create workspace | Creates a new workspace using the authenticated user's account. |
+| GET | /api/workspaces/{workspace_id}/retention | Get workspace version retention | Returns the effective version count and age limits with the source of each value for workspace owners and admins. The count includes the current version; the age boundary is inclusive. |
+| PATCH | /api/workspaces/{workspace_id}/retention | Update workspace version retention | Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions. |
 | GET | /api/workspaces/{workspace_id}/quota | Get workspace quota | Returns storage, file, folder, member, and API key quota information for a workspace. |
 

@@ -144,10 +144,18 @@ WHERE workspace_file_id = $1
   AND id = $2
   AND NOT is_current;
 
--- name: SetFileVersionComment :one
+-- name: SetPersonalFileVersionComment :one
 UPDATE file_versions
-SET comment = $2
-WHERE id = $1
+SET comment = NULLIF(sqlc.arg(comment), '')
+WHERE personal_file_id = $1
+  AND id = $2
+RETURNING *;
+
+-- name: SetWorkspaceFileVersionComment :one
+UPDATE file_versions
+SET comment = NULLIF(sqlc.arg(comment), '')
+WHERE workspace_file_id = $1
+  AND id = $2
 RETURNING *;
 
 -- name: ListPersonalFileVersionStorageKeys :many

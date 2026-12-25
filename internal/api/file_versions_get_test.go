@@ -21,6 +21,7 @@ type stubFileVersionService struct {
 	listPersonal    func(context.Context, uuid.UUID, int32, string, int) (*service.FileVersionPage, error)
 	restorePersonal func(context.Context, uuid.UUID, int32, uuid.UUID, *uuid.UUID) (*service.FileVersionResult, error)
 	deletePersonal  func(context.Context, uuid.UUID, int32, uuid.UUID) error
+	updatePersonal  func(context.Context, uuid.UUID, int32, uuid.UUID, string, *uuid.UUID) (*service.FileVersionResult, error)
 }
 
 func (s *stubFileVersionService) ListPersonalVersions(ctx context.Context, userID uuid.UUID, fileID int32, cursor string, limit int) (*service.FileVersionPage, error) {
@@ -49,6 +50,13 @@ func (s *stubFileVersionService) DeletePersonalVersion(ctx context.Context, user
 	return nil
 }
 
+func (s *stubFileVersionService) UpdatePersonalVersionComment(ctx context.Context, userID uuid.UUID, fileID int32, versionID uuid.UUID, comment string, expected *uuid.UUID) (*service.FileVersionResult, error) {
+	if s.updatePersonal != nil {
+		return s.updatePersonal(ctx, userID, fileID, versionID, comment, expected)
+	}
+	return &service.FileVersionResult{ID: versionID, Comment: comment}, nil
+}
+
 func (s *stubFileVersionService) ListWorkspaceVersions(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string, int) (*service.FileVersionPage, error) {
 	return &service.FileVersionPage{Versions: []service.FileVersionResult{}}, nil
 }
@@ -67,6 +75,10 @@ func (s *stubFileVersionService) RestoreWorkspaceVersion(context.Context, uuid.U
 
 func (s *stubFileVersionService) DeleteWorkspaceVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return nil
+}
+
+func (s *stubFileVersionService) UpdateWorkspaceVersionComment(_ context.Context, _ uuid.UUID, fileID, versionID, _ uuid.UUID, comment string, _ *uuid.UUID) (*service.FileVersionResult, error) {
+	return &service.FileVersionResult{ID: versionID, FileID: fileID.String(), Comment: comment}, nil
 }
 
 func TestListPersonalFileVersions(t *testing.T) {

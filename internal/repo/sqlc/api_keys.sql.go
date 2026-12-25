@@ -152,6 +152,7 @@ WITH key_binding AS (
 	SELECT
 		ak.id AS api_key_id,
 		ak.created_by_user_id,
+		ak.name AS api_key_name,
 		(ARRAY_AGG(akua.user_id ORDER BY akua.user_id))[1] AS private_user_id,
 		COUNT(DISTINCT akua.user_id) AS private_binding_count,
 		(ARRAY_AGG(akw.workspace_id ORDER BY akw.workspace_id))[1] AS workspace_id,
@@ -165,10 +166,11 @@ WITH key_binding AS (
 	WHERE ak.key_lookup_hash = $1
 	  AND ak.revoked_at IS NULL
 	  AND ak.status = 'active'
-	GROUP BY ak.id, ak.created_by_user_id
+	GROUP BY ak.id, ak.created_by_user_id, ak.name
 )
 SELECT
 	kb.api_key_id,
+	kb.api_key_name,
 	COALESCE(kb.private_user_id, kb.created_by_user_id) AS user_id,
 	u.user_email AS email,
 	(
@@ -189,6 +191,7 @@ JOIN users u ON u.id = COALESCE(kb.private_user_id, kb.created_by_user_id)
 
 type GetAuthorizedCLIUserInfoByAPIKeyRow struct {
 	ApiKeyID              uuid.UUID      `json:"api_key_id"`
+	ApiKeyName            string         `json:"api_key_name"`
 	UserID                interface{}    `json:"user_id"`
 	Email                 string         `json:"email"`
 	Name                  sql.NullString `json:"name"`
@@ -205,6 +208,7 @@ func (q *Queries) GetAuthorizedCLIUserInfoByAPIKey(ctx context.Context, keyLooku
 	var i GetAuthorizedCLIUserInfoByAPIKeyRow
 	err := row.Scan(
 		&i.ApiKeyID,
+		&i.ApiKeyName,
 		&i.UserID,
 		&i.Email,
 		&i.Name,

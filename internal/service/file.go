@@ -64,15 +64,25 @@ type fileService struct {
 	storage    storagetypes.ObjectStorage
 	sanitizer  *bluemonday.Policy
 	repository repo.Repository
+	operations *VersionOperationRecorder
 }
 
 func NewFileService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, sanitizer *bluemonday.Policy, repository repo.Repository) FileService {
+	return newFileService(log, queries, storage, sanitizer, repository, nil)
+}
+
+func NewFileServiceWithVersionOperations(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, sanitizer *bluemonday.Policy, repository repo.Repository, operations *VersionOperationRecorder) FileService {
+	return newFileService(log, queries, storage, sanitizer, repository, operations)
+}
+
+func newFileService(log *zap.SugaredLogger, queries sqlc.Querier, storage storagetypes.ObjectStorage, sanitizer *bluemonday.Policy, repository repo.Repository, operations *VersionOperationRecorder) FileService {
 	return &fileService{
 		log:        log,
 		queries:    queries,
 		storage:    storage,
 		sanitizer:  sanitizer,
 		repository: repository,
+		operations: operations,
 	}
 }
 
@@ -227,6 +237,28 @@ func (s *fileService) AbortUpload(ctx context.Context, uploadId string, userID u
 }
 
 func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userID uuid.UUID) (*filedata.CompleteUploadResult, error) {
+	result, err := s.completeUpload(ctx, uploadId, userID)
+	if err != nil && s.operations != nil {
+		if uploadID, parseErr := uuid.Parse(uploadId); parseErr == nil {
+			outcome, reason := operationFailureOutcome(err)
+			recordErr := s.operations.Record(ctx, s.queries, VersionOperationInput{
+				DefaultActorKind: "session",
+				DefaultActorID:   userID.String(),
+				Action:           VersionActionUploadComplete,
+				Target:           VersionOperationTarget{UploadID: &uploadID},
+				Outcome:          outcome,
+				Reason:           reason,
+				Source:           "multipart_upload",
+			})
+			if recordErr != nil {
+				logger.FromContext(ctx).Errorw("failed to record upload completion operation", "upload_id", uploadID, "error", recordErr)
+			}
+		}
+	}
+	return result, err
+}
+
+func (s *fileService) completeUpload(ctx context.Context, uploadId string, userID uuid.UUID) (*filedata.CompleteUploadResult, error) {
 	id, err := uuid.Parse(uploadId)
 	if err != nil {
 		return nil, fmt.Errorf("invalid_upload_id")
@@ -379,6 +411,26 @@ func (s *fileService) CompleteUpload(ctx context.Context, uploadId string, userI
 		}
 		s.handleCompletedUploadFailure(ctx, upload, bucket, "upload completion update failure")
 		return nil, err
+	}
+	if s.operations != nil {
+		resultVersion, versionErr := txq.GetPersonalFileVersionByID(ctx, upload.StorageMapping)
+		if versionErr != nil {
+			return nil, versionErr
+		}
+		if err := s.operations.Record(ctx, txq, VersionOperationInput{
+			DefaultActorKind: "session",
+			DefaultActorID:   userID.String(),
+			Action:           VersionActionUploadComplete,
+			Target: VersionOperationTarget{
+				PersonalFileID: &file.ID,
+			},
+			ResultVersion: VersionOperationVersion(resultVersion.ID, resultVersion.VersionNumber),
+			Outcome:       VersionOutcomeSucceeded,
+			Reason:        "upload_published",
+			Source:        "multipart_upload",
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

@@ -29,36 +29,43 @@ type Metrics struct {
 	stopCh    chan struct{}
 	wg        sync.WaitGroup
 
-	httpRequestsTotal     *prometheus.CounterVec
-	httpRequestDuration   *prometheus.HistogramVec
-	httpRequestsInFlight  *prometheus.GaugeVec
-	httpResponseSize      *prometheus.HistogramVec
-	panicsTotal           *prometheus.CounterVec
-	buildInfo             *prometheus.GaugeVec
-	dbUp                  prometheus.Gauge
-	dbErrorsTotal         *prometheus.CounterVec
-	storageOperations     *prometheus.CounterVec
-	storageDuration       *prometheus.HistogramVec
-	storageBytesTotal     *prometheus.CounterVec
-	emailSendTotal        *prometheus.CounterVec
-	emailSendDuration     *prometheus.HistogramVec
-	uploadSessionsTotal   *prometheus.CounterVec
-	uploadPartsTotal      *prometheus.CounterVec
-	uploadBytesTotal      *prometheus.CounterVec
-	filesUploadedTotal    *prometheus.CounterVec
-	filesDeletedTotal     *prometheus.CounterVec
-	sharesCreatedTotal    *prometheus.CounterVec
-	downloadsTotal        *prometheus.CounterVec
-	workspacesCreated     prometheus.Counter
-	workspacesDeleted     prometheus.Counter
-	workspaceInvitesTotal *prometheus.CounterVec
-	workspaceMembersTotal *prometheus.CounterVec
-	apiKeysTotal          *prometheus.CounterVec
-	apiKeyRequestsTotal   *prometheus.CounterVec
-	authLoginTotal        *prometheus.CounterVec
-	authSignupTotal       *prometheus.CounterVec
-	authRateLimitBlocked  *prometheus.CounterVec
-	quotaRejectionsTotal  *prometheus.CounterVec
+	httpRequestsTotal               *prometheus.CounterVec
+	httpRequestDuration             *prometheus.HistogramVec
+	httpRequestsInFlight            *prometheus.GaugeVec
+	httpResponseSize                *prometheus.HistogramVec
+	panicsTotal                     *prometheus.CounterVec
+	buildInfo                       *prometheus.GaugeVec
+	dbUp                            prometheus.Gauge
+	dbErrorsTotal                   *prometheus.CounterVec
+	storageOperations               *prometheus.CounterVec
+	storageDuration                 *prometheus.HistogramVec
+	storageBytesTotal               *prometheus.CounterVec
+	emailSendTotal                  *prometheus.CounterVec
+	emailSendDuration               *prometheus.HistogramVec
+	uploadSessionsTotal             *prometheus.CounterVec
+	uploadPartsTotal                *prometheus.CounterVec
+	uploadBytesTotal                *prometheus.CounterVec
+	filesUploadedTotal              *prometheus.CounterVec
+	filesDeletedTotal               *prometheus.CounterVec
+	sharesCreatedTotal              *prometheus.CounterVec
+	downloadsTotal                  *prometheus.CounterVec
+	workspacesCreated               prometheus.Counter
+	workspacesDeleted               prometheus.Counter
+	workspaceInvitesTotal           *prometheus.CounterVec
+	workspaceMembersTotal           *prometheus.CounterVec
+	apiKeysTotal                    *prometheus.CounterVec
+	apiKeyRequestsTotal             *prometheus.CounterVec
+	authLoginTotal                  *prometheus.CounterVec
+	authSignupTotal                 *prometheus.CounterVec
+	authRateLimitBlocked            *prometheus.CounterVec
+	quotaRejectionsTotal            *prometheus.CounterVec
+	retentionRunsTotal              *prometheus.CounterVec
+	retentionVersionsTotal          *prometheus.CounterVec
+	retentionReleasedBytesTotal     *prometheus.CounterVec
+	retentionBacklogVersions        *prometheus.GaugeVec
+	retentionBacklogBytes           *prometheus.GaugeVec
+	retentionReleaseBacklogVersions prometheus.Gauge
+	retentionReleaseBacklogBytes    prometheus.Gauge
 
 	aggregateLastRefresh  prometheus.Gauge
 	aggregateRefreshError prometheus.Counter
@@ -225,6 +232,41 @@ func New() *Metrics {
 			Name:      "quota_rejections_total",
 			Help:      "Plan or quota rejections by limit name.",
 		}, []string{"limit"}),
+		retentionRunsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "version_retention_runs_total",
+			Help:      "Version retention runs by mode and outcome.",
+		}, []string{"mode", "outcome"}),
+		retentionVersionsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "version_retention_versions_total",
+			Help:      "Version retention outcomes by mode.",
+		}, []string{"mode", "outcome"}),
+		retentionReleasedBytesTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "version_retention_released_bytes_total",
+			Help:      "Bytes confirmed released from object storage by version retention.",
+		}, []string{"mode"}),
+		retentionBacklogVersions: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "version_retention_backlog_versions",
+			Help:      "Eligible retained versions awaiting version retention.",
+		}, []string{"scope"}),
+		retentionBacklogBytes: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "version_retention_backlog_bytes",
+			Help:      "Estimated bytes of eligible retained versions awaiting version retention.",
+		}, []string{"scope"}),
+		retentionReleaseBacklogVersions: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "version_retention_release_backlog_versions",
+			Help:      "Deleted retained versions whose object release is pending.",
+		}),
+		retentionReleaseBacklogBytes: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "version_retention_release_backlog_bytes",
+			Help:      "Bytes awaiting confirmed object release by version retention.",
+		}),
 		aggregateLastRefresh: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "metrics_snapshot_last_refresh_timestamp_seconds",
@@ -270,6 +312,13 @@ func New() *Metrics {
 		m.authSignupTotal,
 		m.authRateLimitBlocked,
 		m.quotaRejectionsTotal,
+		m.retentionRunsTotal,
+		m.retentionVersionsTotal,
+		m.retentionReleasedBytesTotal,
+		m.retentionBacklogVersions,
+		m.retentionBacklogBytes,
+		m.retentionReleaseBacklogVersions,
+		m.retentionReleaseBacklogBytes,
 		m.aggregateLastRefresh,
 		m.aggregateRefreshError,
 	)

@@ -688,20 +688,57 @@ func (q *Queries) ListWorkspaceFileVersions(ctx context.Context, arg ListWorkspa
 	return items, nil
 }
 
-const setFileVersionComment = `-- name: SetFileVersionComment :one
+const setPersonalFileVersionComment = `-- name: SetPersonalFileVersionComment :one
 UPDATE file_versions
-SET comment = $2
-WHERE id = $1
+SET comment = NULLIF($3, '')
+WHERE personal_file_id = $1
+  AND id = $2
 RETURNING id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current
 `
 
-type SetFileVersionCommentParams struct {
-	ID      uuid.UUID      `json:"id"`
-	Comment sql.NullString `json:"comment"`
+type SetPersonalFileVersionCommentParams struct {
+	PersonalFileID sql.NullInt32 `json:"personal_file_id"`
+	ID             uuid.UUID     `json:"id"`
+	Comment        interface{}   `json:"comment"`
 }
 
-func (q *Queries) SetFileVersionComment(ctx context.Context, arg SetFileVersionCommentParams) (FileVersion, error) {
-	row := q.db.QueryRowContext(ctx, setFileVersionComment, arg.ID, arg.Comment)
+func (q *Queries) SetPersonalFileVersionComment(ctx context.Context, arg SetPersonalFileVersionCommentParams) (FileVersion, error) {
+	row := q.db.QueryRowContext(ctx, setPersonalFileVersionComment, arg.PersonalFileID, arg.ID, arg.Comment)
+	var i FileVersion
+	err := row.Scan(
+		&i.ID,
+		&i.PersonalFileID,
+		&i.WorkspaceFileID,
+		&i.VersionNumber,
+		&i.StorageKey,
+		&i.Size,
+		&i.MimeType,
+		&i.Checksum,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.SourceVersionID,
+		&i.Comment,
+		&i.IsCurrent,
+	)
+	return i, err
+}
+
+const setWorkspaceFileVersionComment = `-- name: SetWorkspaceFileVersionComment :one
+UPDATE file_versions
+SET comment = NULLIF($3, '')
+WHERE workspace_file_id = $1
+  AND id = $2
+RETURNING id, personal_file_id, workspace_file_id, version_number, storage_key, size, mime_type, checksum, created_by, created_at, source_version_id, comment, is_current
+`
+
+type SetWorkspaceFileVersionCommentParams struct {
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	ID              uuid.UUID     `json:"id"`
+	Comment         interface{}   `json:"comment"`
+}
+
+func (q *Queries) SetWorkspaceFileVersionComment(ctx context.Context, arg SetWorkspaceFileVersionCommentParams) (FileVersion, error) {
+	row := q.db.QueryRowContext(ctx, setWorkspaceFileVersionComment, arg.WorkspaceFileID, arg.ID, arg.Comment)
 	var i FileVersion
 	err := row.Scan(
 		&i.ID,

@@ -96,6 +96,7 @@ WITH key_binding AS (
 	SELECT
 		ak.id AS api_key_id,
 		ak.created_by_user_id,
+		ak.name AS api_key_name,
 		(ARRAY_AGG(akua.user_id ORDER BY akua.user_id))[1] AS private_user_id,
 		COUNT(DISTINCT akua.user_id) AS private_binding_count,
 		(ARRAY_AGG(akw.workspace_id ORDER BY akw.workspace_id))[1] AS workspace_id,
@@ -109,10 +110,11 @@ WITH key_binding AS (
 	WHERE ak.key_lookup_hash = sqlc.arg(key_lookup_hash)
 	  AND ak.revoked_at IS NULL
 	  AND ak.status = 'active'
-	GROUP BY ak.id, ak.created_by_user_id
+	GROUP BY ak.id, ak.created_by_user_id, ak.name
 )
 SELECT
 	kb.api_key_id,
+	kb.api_key_name,
 	COALESCE(kb.private_user_id, kb.created_by_user_id) AS user_id,
 	u.user_email AS email,
 	(

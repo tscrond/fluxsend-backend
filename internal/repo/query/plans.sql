@@ -17,7 +17,9 @@ SELECT
     p.max_users_workspace,
 	p.max_workspace_folders,
 	p.max_private_api_keys,
-	p.max_workspace_api_keys
+	p.max_workspace_api_keys,
+	p.max_file_versions,
+	p.version_retention_days
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1;
@@ -219,6 +221,9 @@ ORDER BY day;
 
 -- name: GetPlanByID :one
 SELECT * FROM plans WHERE id = $1;
+
+-- name: LockPlanForShare :one
+SELECT * FROM plans WHERE id = $1 FOR SHARE;
 
 -- name: GetUserPlan :one
 SELECT p.*

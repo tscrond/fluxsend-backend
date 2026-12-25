@@ -92,7 +92,9 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	r.Handle("/files/tree", applyRouteMiddleware(s.getFilesTree, privateRead))
 	r.Handle("/files/move", applyRouteMiddleware(s.moveFile, privateWrite))
 	r.Handle("/files/{file_id}/versions", applyRouteMiddleware(s.listPersonalFileVersions, privateRead))
+	r.Handle("/files/{file_id}/version-operations", applyRouteMiddleware(s.listPersonalVersionOperations, privateRead))
 	r.Method(http.MethodGet, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getPersonalFileVersion, privateRead))
+	r.Method(http.MethodPatch, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.updatePersonalFileVersionComment, privateWrite))
 	r.Method(http.MethodDelete, "/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deletePersonalFileVersion, privateDelete))
 	r.Handle("/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadPersonalFileVersion, privateRead))
 	r.Handle("/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restorePersonalFileVersion, privateWrite))
@@ -149,11 +151,15 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/{workspace_id}/files/folder/move", applyRouteMiddleware(s.moveWorkspaceFolder, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/files/download", applyRouteMiddleware(s.downloadWorkspaceFile, workspaceFilesRead))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions", applyRouteMiddleware(s.listWorkspaceFileVersions, workspaceFilesRead))
+	r.Handle("/workspaces/{workspace_id}/files/{file_id}/version-operations", applyRouteMiddleware(s.listWorkspaceVersionOperations, workspaceFilesRead))
 	r.Method(http.MethodGet, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.getWorkspaceFileVersion, workspaceFilesRead))
+	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.updateWorkspaceFileVersionComment, workspaceFilesWrite))
 	r.Method(http.MethodDelete, "/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}", applyRouteMiddleware(s.deleteWorkspaceFileVersion, workspaceFilesDelete))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/download", applyRouteMiddleware(s.downloadWorkspaceFileVersion, workspaceFilesRead))
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/versions/{version_id}/restore", applyRouteMiddleware(s.restoreWorkspaceFileVersion, workspaceFilesWrite))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, workspaceRead))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, workspaceRead))
+	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, workspaceWrite))
 }
 
 func (s *CLIServer) registerCLISharingRoutes(r chi.Router) {

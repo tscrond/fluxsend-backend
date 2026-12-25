@@ -27,7 +27,9 @@ INSERT INTO plans (
     max_users_workspace,
     max_workspace_folders,
     max_private_api_keys,
-    max_workspace_api_keys
+    max_workspace_api_keys,
+    max_file_versions,
+    version_retention_days
 )
 VALUES (
     $1,
@@ -42,25 +44,29 @@ VALUES (
     $10,
     $11,
     $12,
-    $13
+    $13,
+    $14,
+    $15
 )
-RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys
+RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
 `
 
 type CreatePlanAdminParams struct {
-	Name                          string `json:"name"`
-	MaxTotalStorageBytes          int64  `json:"max_total_storage_bytes"`
-	MaxFileSizeBytes              int64  `json:"max_file_size_bytes"`
-	MaxFiles                      int32  `json:"max_files"`
-	MaxFilesSentPerDay            int32  `json:"max_files_sent_per_day"`
-	MaxSharesPerDay               int32  `json:"max_shares_per_day"`
-	MaxFilesWorkspace             int64  `json:"max_files_workspace"`
-	MaxUserWorkspaces             int64  `json:"max_user_workspaces"`
-	MaxTotalStorageBytesWorkspace int64  `json:"max_total_storage_bytes_workspace"`
-	MaxUsersWorkspace             int64  `json:"max_users_workspace"`
-	MaxWorkspaceFolders           int64  `json:"max_workspace_folders"`
-	MaxPrivateApiKeys             int64  `json:"max_private_api_keys"`
-	MaxWorkspaceApiKeys           int64  `json:"max_workspace_api_keys"`
+	Name                          string        `json:"name"`
+	MaxTotalStorageBytes          int64         `json:"max_total_storage_bytes"`
+	MaxFileSizeBytes              int64         `json:"max_file_size_bytes"`
+	MaxFiles                      int32         `json:"max_files"`
+	MaxFilesSentPerDay            int32         `json:"max_files_sent_per_day"`
+	MaxSharesPerDay               int32         `json:"max_shares_per_day"`
+	MaxFilesWorkspace             int64         `json:"max_files_workspace"`
+	MaxUserWorkspaces             int64         `json:"max_user_workspaces"`
+	MaxTotalStorageBytesWorkspace int64         `json:"max_total_storage_bytes_workspace"`
+	MaxUsersWorkspace             int64         `json:"max_users_workspace"`
+	MaxWorkspaceFolders           int64         `json:"max_workspace_folders"`
+	MaxPrivateApiKeys             int64         `json:"max_private_api_keys"`
+	MaxWorkspaceApiKeys           int64         `json:"max_workspace_api_keys"`
+	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionDays          sql.NullInt64 `json:"version_retention_days"`
 }
 
 func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams) (Plan, error) {
@@ -78,6 +84,8 @@ func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams
 		arg.MaxWorkspaceFolders,
 		arg.MaxPrivateApiKeys,
 		arg.MaxWorkspaceApiKeys,
+		arg.MaxFileVersions,
+		arg.VersionRetentionDays,
 	)
 	var i Plan
 	err := row.Scan(
@@ -96,6 +104,8 @@ func (q *Queries) CreatePlanAdmin(ctx context.Context, arg CreatePlanAdminParams
 		&i.MaxWorkspaceFolders,
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
+		&i.MaxFileVersions,
+		&i.VersionRetentionDays,
 	)
 	return i, err
 }
@@ -142,7 +152,7 @@ func (q *Queries) GetUserAdminByID(ctx context.Context, id uuid.UUID) (GetUserAd
 }
 
 const listPlansAdmin = `-- name: ListPlansAdmin :many
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
 FROM plans
 ORDER BY created_at DESC
 `
@@ -172,6 +182,8 @@ func (q *Queries) ListPlansAdmin(ctx context.Context) ([]Plan, error) {
 			&i.MaxWorkspaceFolders,
 			&i.MaxPrivateApiKeys,
 			&i.MaxWorkspaceApiKeys,
+			&i.MaxFileVersions,
+			&i.VersionRetentionDays,
 		); err != nil {
 			return nil, err
 		}
@@ -265,7 +277,7 @@ func (q *Queries) ServerCapacitySummary(ctx context.Context) (ServerCapacitySumm
 	return i, err
 }
 
-const updatePlanAdmin = `-- name: UpdatePlanAdmin :exec
+const updatePlanAdmin = `-- name: UpdatePlanAdmin :one
 UPDATE plans
 SET
     name = $1,
@@ -280,29 +292,44 @@ SET
     max_users_workspace = $10,
     max_workspace_folders = $11,
     max_private_api_keys = $12,
-    max_workspace_api_keys = $13
+    max_workspace_api_keys = $13,
+    max_file_versions = CASE
+        WHEN $15::BOOLEAN
+            THEN $16
+        ELSE max_file_versions
+    END,
+    version_retention_days = CASE
+        WHEN $17::BOOLEAN
+            THEN $18
+        ELSE version_retention_days
+    END
 WHERE id = $14
+RETURNING id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days
 `
 
 type UpdatePlanAdminParams struct {
-	Name                          string    `json:"name"`
-	MaxTotalStorageBytes          int64     `json:"max_total_storage_bytes"`
-	MaxFileSizeBytes              int64     `json:"max_file_size_bytes"`
-	MaxFiles                      int32     `json:"max_files"`
-	MaxFilesSentPerDay            int32     `json:"max_files_sent_per_day"`
-	MaxSharesPerDay               int32     `json:"max_shares_per_day"`
-	MaxFilesWorkspace             int64     `json:"max_files_workspace"`
-	MaxUserWorkspaces             int64     `json:"max_user_workspaces"`
-	MaxTotalStorageBytesWorkspace int64     `json:"max_total_storage_bytes_workspace"`
-	MaxUsersWorkspace             int64     `json:"max_users_workspace"`
-	MaxWorkspaceFolders           int64     `json:"max_workspace_folders"`
-	MaxPrivateApiKeys             int64     `json:"max_private_api_keys"`
-	MaxWorkspaceApiKeys           int64     `json:"max_workspace_api_keys"`
-	ID                            uuid.UUID `json:"id"`
+	Name                          string        `json:"name"`
+	MaxTotalStorageBytes          int64         `json:"max_total_storage_bytes"`
+	MaxFileSizeBytes              int64         `json:"max_file_size_bytes"`
+	MaxFiles                      int32         `json:"max_files"`
+	MaxFilesSentPerDay            int32         `json:"max_files_sent_per_day"`
+	MaxSharesPerDay               int32         `json:"max_shares_per_day"`
+	MaxFilesWorkspace             int64         `json:"max_files_workspace"`
+	MaxUserWorkspaces             int64         `json:"max_user_workspaces"`
+	MaxTotalStorageBytesWorkspace int64         `json:"max_total_storage_bytes_workspace"`
+	MaxUsersWorkspace             int64         `json:"max_users_workspace"`
+	MaxWorkspaceFolders           int64         `json:"max_workspace_folders"`
+	MaxPrivateApiKeys             int64         `json:"max_private_api_keys"`
+	MaxWorkspaceApiKeys           int64         `json:"max_workspace_api_keys"`
+	ID                            uuid.UUID     `json:"id"`
+	SetMaxFileVersions            bool          `json:"set_max_file_versions"`
+	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
+	SetVersionRetentionDays       bool          `json:"set_version_retention_days"`
+	VersionRetentionDays          sql.NullInt64 `json:"version_retention_days"`
 }
 
-func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams) error {
-	_, err := q.db.ExecContext(ctx, updatePlanAdmin,
+func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams) (Plan, error) {
+	row := q.db.QueryRowContext(ctx, updatePlanAdmin,
 		arg.Name,
 		arg.MaxTotalStorageBytes,
 		arg.MaxFileSizeBytes,
@@ -317,6 +344,30 @@ func (q *Queries) UpdatePlanAdmin(ctx context.Context, arg UpdatePlanAdminParams
 		arg.MaxPrivateApiKeys,
 		arg.MaxWorkspaceApiKeys,
 		arg.ID,
+		arg.SetMaxFileVersions,
+		arg.MaxFileVersions,
+		arg.SetVersionRetentionDays,
+		arg.VersionRetentionDays,
 	)
-	return err
+	var i Plan
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.MaxTotalStorageBytes,
+		&i.MaxFileSizeBytes,
+		&i.MaxFiles,
+		&i.MaxFilesSentPerDay,
+		&i.MaxSharesPerDay,
+		&i.CreatedAt,
+		&i.MaxFilesWorkspace,
+		&i.MaxUserWorkspaces,
+		&i.MaxTotalStorageBytesWorkspace,
+		&i.MaxUsersWorkspace,
+		&i.MaxWorkspaceFolders,
+		&i.MaxPrivateApiKeys,
+		&i.MaxWorkspaceApiKeys,
+		&i.MaxFileVersions,
+		&i.VersionRetentionDays,
+	)
+	return i, err
 }

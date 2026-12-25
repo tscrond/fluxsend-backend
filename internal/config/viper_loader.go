@@ -87,6 +87,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("metrics.bind_address", "")
 	v.SetDefault("metrics.path", "/metrics")
 	v.SetDefault("api.email_whitelist", []string{})
+	v.SetDefault("api.version_retention.enabled", false)
+	v.SetDefault("api.version_retention.interval", "6h")
+	v.SetDefault("api.version_retention.batch_size", 25)
+	v.SetDefault("api.version_retention.max_bytes", 100<<20)
+	v.SetDefault("api.version_retention.retry_delay", "1h")
 	v.SetDefault(configDebugLoggingKey, false)
 }
 
