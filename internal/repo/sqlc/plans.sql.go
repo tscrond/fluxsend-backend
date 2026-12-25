@@ -209,7 +209,7 @@ func (q *Queries) DeleteUserPlan(ctx context.Context, id uuid.UUID) error {
 }
 
 const getPlanByID = `-- name: GetPlanByID :one
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days FROM plans WHERE id = $1
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds FROM plans WHERE id = $1
 `
 
 func (q *Queries) GetPlanByID(ctx context.Context, id uuid.UUID) (Plan, error) {
@@ -232,13 +232,13 @@ func (q *Queries) GetPlanByID(ctx context.Context, id uuid.UUID) (Plan, error) {
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }
 
 const getPlanByName = `-- name: GetPlanByName :one
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days FROM plans WHERE name = $1
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds FROM plans WHERE name = $1
 `
 
 func (q *Queries) GetPlanByName(ctx context.Context, name string) (Plan, error) {
@@ -261,7 +261,7 @@ func (q *Queries) GetPlanByName(ctx context.Context, name string) (Plan, error) 
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }
@@ -294,7 +294,7 @@ func (q *Queries) GetPlanFeatures(ctx context.Context, planID uuid.UUID) ([]Plan
 }
 
 const getPlans = `-- name: GetPlans :many
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days FROM plans
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds FROM plans
 `
 
 func (q *Queries) GetPlans(ctx context.Context) ([]Plan, error) {
@@ -323,7 +323,7 @@ func (q *Queries) GetPlans(ctx context.Context) ([]Plan, error) {
 			&i.MaxPrivateApiKeys,
 			&i.MaxWorkspaceApiKeys,
 			&i.MaxFileVersions,
-			&i.VersionRetentionDays,
+			&i.VersionRetentionSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -417,7 +417,7 @@ func (q *Queries) GetUserDailyUploads(ctx context.Context, ownerID uuid.UUID) ([
 }
 
 const getUserPlan = `-- name: GetUserPlan :one
-SELECT p.id, p.name, p.max_total_storage_bytes, p.max_file_size_bytes, p.max_files, p.max_files_sent_per_day, p.max_shares_per_day, p.created_at, p.max_files_workspace, p.max_user_workspaces, p.max_total_storage_bytes_workspace, p.max_users_workspace, p.max_workspace_folders, p.max_private_api_keys, p.max_workspace_api_keys, p.max_file_versions, p.version_retention_days
+SELECT p.id, p.name, p.max_total_storage_bytes, p.max_file_size_bytes, p.max_files, p.max_files_sent_per_day, p.max_shares_per_day, p.created_at, p.max_files_workspace, p.max_user_workspaces, p.max_total_storage_bytes_workspace, p.max_users_workspace, p.max_workspace_folders, p.max_private_api_keys, p.max_workspace_api_keys, p.max_file_versions, p.version_retention_seconds
 FROM plans p
 JOIN users u ON p.id = u.plan_id
 WHERE u.id = $1
@@ -443,7 +443,7 @@ func (q *Queries) GetUserPlan(ctx context.Context, id uuid.UUID) (Plan, error) {
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }
@@ -570,7 +570,7 @@ SELECT
 	p.max_private_api_keys,
 	p.max_workspace_api_keys,
 	p.max_file_versions,
-	p.version_retention_days
+	p.version_retention_seconds
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1
@@ -596,7 +596,7 @@ type GetUserWithPlanRow struct {
 	MaxPrivateApiKeys             int64          `json:"max_private_api_keys"`
 	MaxWorkspaceApiKeys           int64          `json:"max_workspace_api_keys"`
 	MaxFileVersions               sql.NullInt64  `json:"max_file_versions"`
-	VersionRetentionDays          sql.NullInt64  `json:"version_retention_days"`
+	VersionRetentionSeconds       int64          `json:"version_retention_seconds"`
 }
 
 func (q *Queries) GetUserWithPlan(ctx context.Context, id uuid.UUID) (GetUserWithPlanRow, error) {
@@ -622,13 +622,13 @@ func (q *Queries) GetUserWithPlan(ctx context.Context, id uuid.UUID) (GetUserWit
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }
 
 const lockPlanForShare = `-- name: LockPlanForShare :one
-SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_days FROM plans WHERE id = $1 FOR SHARE
+SELECT id, name, max_total_storage_bytes, max_file_size_bytes, max_files, max_files_sent_per_day, max_shares_per_day, created_at, max_files_workspace, max_user_workspaces, max_total_storage_bytes_workspace, max_users_workspace, max_workspace_folders, max_private_api_keys, max_workspace_api_keys, max_file_versions, version_retention_seconds FROM plans WHERE id = $1 FOR SHARE
 `
 
 func (q *Queries) LockPlanForShare(ctx context.Context, id uuid.UUID) (Plan, error) {
@@ -651,7 +651,7 @@ func (q *Queries) LockPlanForShare(ctx context.Context, id uuid.UUID) (Plan, err
 		&i.MaxPrivateApiKeys,
 		&i.MaxWorkspaceApiKeys,
 		&i.MaxFileVersions,
-		&i.VersionRetentionDays,
+		&i.VersionRetentionSeconds,
 	)
 	return i, err
 }

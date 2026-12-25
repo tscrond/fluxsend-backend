@@ -440,6 +440,16 @@ components:
                     example: 200
                     type: integer
             type: object
+        api.APIResponse-service_PersonalFileRetentionResult:
+            properties:
+                msg:
+                    type: string
+                response:
+                    $ref: '#/components/schemas/service.PersonalFileRetentionResult'
+                status:
+                    example: 200
+                    type: integer
+            type: object
         api.APIResponse-service_QuickShareResult:
             properties:
                 msg:
@@ -466,6 +476,16 @@ components:
                     type: string
                 response:
                     $ref: '#/components/schemas/service.VersionOperationPage'
+                status:
+                    example: 200
+                    type: integer
+            type: object
+        api.APIResponse-service_WorkspaceFileRetentionResult:
+            properties:
+                msg:
+                    type: string
+                response:
+                    $ref: '#/components/schemas/service.WorkspaceFileRetentionResult'
                 status:
                     example: 200
                     type: integer
@@ -599,6 +619,13 @@ components:
                     type: string
                 source:
                     type: string
+            type: object
+        api.FileRetentionUpdateRequest:
+            properties:
+                version_retention_seconds:
+                    example: 3600
+                    nullable: true
+                    type: integer
             type: object
         api.FileVersionDeletedResponseData:
             properties:
@@ -1161,8 +1188,8 @@ components:
                     example: 25
                     nullable: true
                     type: integer
-                version_retention_days:
-                    example: 180
+                version_retention_seconds:
+                    example: 604800
                     nullable: true
                     type: integer
             type: object
@@ -1308,6 +1335,28 @@ components:
                         type: string
                     type: array
                 path:
+                    type: string
+            type: object
+        service.PersonalFileRetentionResult:
+            properties:
+                file_id:
+                    type: integer
+                next_evaluation:
+                    type: string
+                plan_version_retention_seconds:
+                    type: integer
+                updated_at:
+                    nullable: true
+                    type: string
+                updated_by:
+                    nullable: true
+                    type: string
+                version_retention_seconds:
+                    type: integer
+                version_retention_seconds_override:
+                    nullable: true
+                    type: integer
+                version_retention_seconds_source:
                     type: string
             type: object
         service.QuickShareResult:
@@ -1463,6 +1512,32 @@ components:
                 workspace_id:
                     type: string
             type: object
+        service.WorkspaceFileRetentionResult:
+            properties:
+                file_id:
+                    type: string
+                next_evaluation:
+                    type: string
+                plan_version_retention_seconds:
+                    type: integer
+                updated_at:
+                    nullable: true
+                    type: string
+                updated_by:
+                    nullable: true
+                    type: string
+                version_retention_seconds:
+                    type: integer
+                version_retention_seconds_override:
+                    nullable: true
+                    type: integer
+                version_retention_seconds_source:
+                    type: string
+                workspace_id:
+                    type: string
+                workspace_version_retention_seconds:
+                    type: integer
+            type: object
         service.WorkspaceFileTreeEntry:
             properties:
                 created_at:
@@ -1577,8 +1652,7 @@ components:
                 plan_max_file_versions:
                     nullable: true
                     type: integer
-                plan_version_retention_days:
-                    nullable: true
+                plan_version_retention_seconds:
                     type: integer
                 updated_at:
                     nullable: true
@@ -1586,15 +1660,14 @@ components:
                 updated_by:
                     nullable: true
                     type: string
-                version_retention_days:
+                version_retention_seconds:
+                    type: integer
+                version_retention_seconds_override:
                     nullable: true
                     type: integer
-                version_retention_days_override:
-                    nullable: true
-                    type: integer
-                version_retention_days_override_eligible:
+                version_retention_seconds_override_eligible:
                     type: boolean
-                version_retention_days_source:
+                version_retention_seconds_source:
                     type: string
                 workspace_id:
                     type: string
@@ -2080,6 +2153,101 @@ paths:
                                 $ref: '#/components/schemas/api.ErrorResponse'
                     description: Not Found
             summary: Edit file note
+            tags:
+                - Files
+    /api/files/{file_id}/retention:
+        get:
+            description: Returns the file override, effective age duration and source, and audit metadata for the personal-file owner.
+            parameters:
+                - description: Personal file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_PersonalFileRetentionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Get personal file version retention
+            tags:
+                - Files
+        patch:
+            description: Sets an explicit 3600–31536000 second override or clears it to inherit the plan. Changes are evaluated by a later retention run and never delete versions immediately.
+            parameters:
+                - description: Personal file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/api.FileRetentionUpdateRequest'
+                description: File retention override update
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_PersonalFileRetentionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Update personal file version retention
             tags:
                 - Files
     /api/files/{file_id}/version-operations:
@@ -3363,6 +3531,125 @@ paths:
             summary: Get user statistics
             tags:
                 - User
+    /api/workspaces/{workspace_id}/files/{file_id}/retention:
+        get:
+            description: Returns the file override, effective age duration and source, and audit metadata for workspace owners and admins.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Workspace file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_WorkspaceFileRetentionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Get workspace file version retention
+            tags:
+                - Workspace Files
+        patch:
+            description: Sets an explicit 3600–31536000 second override or clears it to inherit the workspace or plan policy. Only workspace owners and admins may update it, and changes never delete versions immediately.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Workspace file ID
+                  in: path
+                  name: file_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/api.FileRetentionUpdateRequest'
+                description: File retention override update
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_WorkspaceFileRetentionResult'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Update workspace file version retention
+            tags:
+                - Workspace Files
     /api/workspaces/{workspace_id}/files/{file_id}/version-operations:
         get:
             description: Returns newest-first version operation history with an opaque pagination cursor.
@@ -4511,7 +4798,7 @@ paths:
             tags:
                 - Workspaces
         patch:
-            description: Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions.
+            description: Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Age overrides must be 3600–31536000 seconds and cannot exceed the plan bound. Changes never delete versions immediately.
             parameters:
                 - description: Workspace ID
                   in: path

@@ -19,10 +19,21 @@ import (
 
 func TestCreatePlanRequestDistinguishesOmittedAndNullRetention(t *testing.T) {
 	var request CreatePlanRequest
-	require.NoError(t, json.Unmarshal([]byte(`{"name":"custom","max_file_versions":null}`), &request))
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"custom","max_file_versions":null,"version_retention_seconds":604800}`), &request))
 	assert.True(t, request.MaxFileVersions.Set)
 	assert.Nil(t, request.MaxFileVersions.Value)
-	assert.False(t, request.VersionRetentionDays.Set)
+	assert.True(t, request.VersionRetentionSeconds.Set)
+	require.NotNil(t, request.VersionRetentionSeconds.Value)
+	assert.Equal(t, int64(604800), *request.VersionRetentionSeconds.Value)
+}
+
+func TestCreatePlanRequestRejectsLegacyDayField(t *testing.T) {
+	var request CreatePlanRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"custom","version_retention_days":30}`), &request))
+	err := rejectLegacyRetentionRequest(request)
+	var validationErr *PlanValidationError
+	require.ErrorAs(t, err, &validationErr)
+	assert.Equal(t, "version_retention_days", validationErr.Field)
 }
 
 func TestAdminService_CreatePlanRetentionDefaults(t *testing.T) {
@@ -30,10 +41,10 @@ func TestAdminService_CreatePlanRetentionDefaults(t *testing.T) {
 		name     string
 		body     string
 		maxCount sql.NullInt64
-		maxAge   sql.NullInt64
+		maxAge   int64
 	}{
-		{name: "omitted uses defaults", body: `{}`, maxCount: sql.NullInt64{Int64: 50, Valid: true}, maxAge: sql.NullInt64{Int64: 365, Valid: true}},
-		{name: "explicit null is unlimited", body: `{"max_file_versions":null,"version_retention_days":null}`, maxCount: sql.NullInt64{}, maxAge: sql.NullInt64{}},
+		{name: "omitted uses defaults", body: `{}`, maxCount: sql.NullInt64{Int64: 50, Valid: true}, maxAge: 604800},
+		{name: "count null is unlimited and age keeps its default", body: `{"max_file_versions":null}`, maxCount: sql.NullInt64{}, maxAge: 604800},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,11 +59,11 @@ func TestAdminService_CreatePlanRetentionDefaults(t *testing.T) {
 			request.Name = "custom"
 			now := time.Now()
 			plan := sqlc.Plan{
-				ID:                   uuid.New(),
-				Name:                 request.Name,
-				MaxFileVersions:      tt.maxCount,
-				VersionRetentionDays: tt.maxAge,
-				CreatedAt:            now,
+				ID:                      uuid.New(),
+				Name:                    request.Name,
+				MaxFileVersions:         tt.maxCount,
+				VersionRetentionSeconds: tt.maxAge,
+				CreatedAt:               now,
 			}
 			dbMock.ExpectQuery(regexp.QuoteMeta("INSERT INTO plans")).WithArgs(
 				request.Name,
@@ -81,6 +92,7 @@ func TestAdminService_CreatePlanRetentionDefaults(t *testing.T) {
 			} else {
 				assert.Nil(t, result.MaxFileVersions)
 			}
+			assert.Equal(t, tt.maxAge, result.VersionRetentionSeconds)
 			require.NoError(t, dbMock.ExpectationsWereMet())
 		})
 	}
@@ -120,7 +132,7 @@ func TestAdminService_UpdatePlanPreservesOmittedRetentionAndClearsNull(t *testin
 			var request CreatePlanRequest
 			require.NoError(t, json.Unmarshal([]byte(tt.body), &request))
 			request.Name = "custom"
-			plan := sqlc.Plan{ID: planID, Name: request.Name, MaxFileVersions: tt.resultCount, VersionRetentionDays: sql.NullInt64{Int64: 365, Valid: true}}
+			plan := sqlc.Plan{ID: planID, Name: request.Name, MaxFileVersions: tt.resultCount, VersionRetentionSeconds: 604800}
 			dbMock.ExpectQuery(regexp.QuoteMeta("UPDATE plans")).WithArgs(
 				request.Name,
 				request.MaxTotalStorageBytes,
@@ -162,14 +174,14 @@ func TestAdminService_PlanListAndDetailExposeNullRetention(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	repository := &apiKeyTestRepository{db: db, queries: sqlc.New(db)}
 	svc := NewAdminService(zap.NewNop().Sugar(), repository, nil)
-	plan := sqlc.Plan{ID: uuid.New(), Name: "unlimited", CreatedAt: time.Now()}
+	plan := sqlc.Plan{ID: uuid.New(), Name: "unlimited", CreatedAt: time.Now(), VersionRetentionSeconds: 604800}
 
 	dbMock.ExpectQuery("ListPlansAdmin").WillReturnRows(adminPlanSQLRows(plan))
 	plans, err := svc.ListPlans(t.Context())
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	assert.Nil(t, plans[0].MaxFileVersions)
-	assert.Nil(t, plans[0].VersionRetentionDays)
+	assert.Equal(t, int64(604800), plans[0].VersionRetentionSeconds)
 
 	dbMock.ExpectQuery("GetPlanByID").
 		WithArgs(plan.ID).
@@ -178,7 +190,7 @@ func TestAdminService_PlanListAndDetailExposeNullRetention(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, plan.ID, detail.ID)
 	assert.Nil(t, detail.MaxFileVersions)
-	assert.Nil(t, detail.VersionRetentionDays)
+	assert.Equal(t, int64(604800), detail.VersionRetentionSeconds)
 	require.NoError(t, dbMock.ExpectationsWereMet())
 }
 
@@ -191,9 +203,6 @@ func TestAdminService_RejectsInvalidPlanRetention(t *testing.T) {
 		{field: "max_file_versions", value: 0, max: maxPlanFileVersions},
 		{field: "max_file_versions", value: -1, max: maxPlanFileVersions},
 		{field: "max_file_versions", value: maxPlanFileVersions + 1, max: maxPlanFileVersions},
-		{field: "version_retention_days", value: 0, max: maxPlanRetentionDays},
-		{field: "version_retention_days", value: -1, max: maxPlanRetentionDays},
-		{field: "version_retention_days", value: maxPlanRetentionDays + 1, max: maxPlanRetentionDays},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
@@ -205,6 +214,28 @@ func TestAdminService_RejectsInvalidPlanRetention(t *testing.T) {
 	}
 }
 
+func TestAdminService_ValidatesVersionRetentionSeconds(t *testing.T) {
+	for _, value := range []int64{0, 3599, 31536001} {
+		var validationErr *PlanValidationError
+		require.ErrorAs(t, validateVersionRetentionSeconds("version_retention_seconds", &value), &validationErr)
+		assert.Equal(t, "version_retention_seconds", validationErr.Field)
+		assert.Equal(t, "must be between 3600 and 31536000", validationErr.Rule)
+	}
+	var validationErr *PlanValidationError
+	require.ErrorAs(t, validateVersionRetentionSeconds("version_retention_seconds", nil), &validationErr)
+	assert.Equal(t, "version_retention_seconds", validationErr.Field)
+	for _, value := range []int64{3600, 604800, 31536000} {
+		require.NoError(t, validateVersionRetentionSeconds("version_retention_seconds", &value))
+	}
+	require.Error(t, func() error {
+		_, err := (&adminService{}).UpdatePlan(t.Context(), uuid.New(), CreatePlanRequest{
+			Name:                    "custom",
+			VersionRetentionSeconds: OptionalNullableInt64{Set: true},
+		})
+		return err
+	}(), "explicit null cannot remove the finite plan age limit")
+}
+
 func adminPlanSQLRows(plan sqlc.Plan) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "name", "max_total_storage_bytes", "max_file_size_bytes", "max_files",
@@ -212,13 +243,13 @@ func adminPlanSQLRows(plan sqlc.Plan) *sqlmock.Rows {
 		"max_files_workspace", "max_user_workspaces",
 		"max_total_storage_bytes_workspace", "max_users_workspace",
 		"max_workspace_folders", "max_private_api_keys", "max_workspace_api_keys",
-		"max_file_versions", "version_retention_days",
+		"max_file_versions", "version_retention_seconds",
 	}).AddRow(
 		plan.ID, plan.Name, plan.MaxTotalStorageBytes, plan.MaxFileSizeBytes,
 		plan.MaxFiles, plan.MaxFilesSentPerDay, plan.MaxSharesPerDay, plan.CreatedAt,
 		plan.MaxFilesWorkspace, plan.MaxUserWorkspaces,
 		plan.MaxTotalStorageBytesWorkspace, plan.MaxUsersWorkspace,
 		plan.MaxWorkspaceFolders, plan.MaxPrivateApiKeys, plan.MaxWorkspaceApiKeys,
-		plan.MaxFileVersions, plan.VersionRetentionDays,
+		plan.MaxFileVersions, plan.VersionRetentionSeconds,
 	)
 }

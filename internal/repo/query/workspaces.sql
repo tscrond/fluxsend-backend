@@ -241,11 +241,11 @@ WHERE w.id = $1;
 SELECT
     w.owner_id,
     w.max_file_versions,
-    w.version_retention_days,
+    w.version_retention_seconds,
     w.retention_updated_by,
     w.retention_updated_at,
     p.max_file_versions AS plan_max_file_versions,
-    p.version_retention_days AS plan_version_retention_days
+    p.version_retention_seconds AS plan_version_retention_seconds
 FROM workspaces w
 JOIN users u ON u.id = w.owner_id
 LEFT JOIN plans p ON p.id = u.plan_id
@@ -254,7 +254,7 @@ WHERE w.id = $1;
 -- name: UpdateWorkspaceRetention :exec
 UPDATE workspaces
 SET max_file_versions = sqlc.narg(max_file_versions),
-    version_retention_days = sqlc.narg(version_retention_days),
+    version_retention_seconds = sqlc.narg(version_retention_seconds),
     retention_updated_by = $2,
     retention_updated_at = now()
 WHERE id = $1;

@@ -254,6 +254,97 @@ func TestVersionRetention_AppliesWorkspaceEffectivePolicy(t *testing.T) {
 	assert.Equal(t, 1, operations)
 }
 
+func TestVersionRetention_AppliesFileOverrideBeforeWorkspacePolicy(t *testing.T) {
+	db := openVersionTestDB(t)
+	ownerID := uuid.New()
+	workspaceID := uuid.New()
+	_, err := db.Exec(
+		`INSERT INTO users (id, user_email, plan_id) VALUES ($1, $2, '00000000-0000-0000-0000-000000000001')`,
+		ownerID, "file-override-"+ownerID.String()+"@example.test",
+	)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		UPDATE plans
+		SET max_file_versions = 100, version_retention_seconds = 31536000
+		WHERE id = '00000000-0000-0000-0000-000000000001'`)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		INSERT INTO workspaces (id, slug, name, owner_id, max_file_versions, version_retention_seconds)
+		VALUES ($1, $2, 'Overrides', $3, 100, 86400)`,
+		workspaceID, "overrides-"+workspaceID.String(), ownerID,
+	)
+	require.NoError(t, err)
+
+	type overrideFile struct {
+		id       uuid.UUID
+		override sql.NullInt64
+	}
+	files := []overrideFile{
+		{id: uuid.New(), override: sql.NullInt64{Int64: 3600, Valid: true}},
+		{id: uuid.New()},
+		{id: uuid.New(), override: sql.NullInt64{Int64: 604800, Valid: true}},
+	}
+	now := time.Now().UTC()
+	for _, file := range files {
+		_, err = db.Exec(`
+			INSERT INTO workspace_files
+				(id, workspace_id, uploaded_by, file_name, file_type, size, md5_checksum, path, version_retention_seconds)
+			VALUES ($1, $2, $3, $4, 'text/plain', 10, $5, '/', $6)`,
+			file.id, workspaceID, ownerID, "file-"+file.id.String()+".txt", uuid.NewString(), file.override,
+		)
+		require.NoError(t, err)
+		for number, created := range []time.Time{now.Add(-2 * time.Hour), now} {
+			_, err = db.Exec(`
+				INSERT INTO file_versions
+					(workspace_file_id, version_number, storage_key, size, created_at, is_current)
+				VALUES ($1, $2, $3, 10, $4, $5)`,
+				file.id, number+1, uuid.NewString(), created, number == 1,
+			)
+			require.NoError(t, err)
+		}
+		operationID := uuid.New()
+		_, err = db.Exec(`
+			INSERT INTO file_version_operations (
+				id, workspace_file_id, workspace_id, actor_kind, actor_id,
+				action, outcome, correlation_id, attempt_key, created_at
+			) VALUES ($1, $2, $3, 'session', $4, 'upload_complete', 'succeeded', $5, $6, $7)`,
+			operationID, file.id, workspaceID, ownerID.String(),
+			"correlation-"+operationID.String(), "attempt-"+operationID.String(), now.Add(-2*time.Hour),
+		)
+		require.NoError(t, err)
+	}
+	ctrl := gomock.NewController(t)
+	storage := mocks.NewMockObjectStorage(ctrl)
+	storage.EXPECT().GetBucketBaseName().Return("workspace-bucket").AnyTimes()
+	storage.EXPECT().DeleteObjectFromBucket(gomock.Any(), gomock.Any(), "workspace-bucket").Return(nil).Times(1)
+	svc := NewVersionRetentionService(zap.NewNop().Sugar(), sqlc.New(db), testRetentionRepository{db: db}, storage, VersionRetentionOptions{
+		BatchSize: 10, MaxBytes: 1000,
+	})
+
+	result, err := svc.RunOnce(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), result.Deleted)
+	for i, file := range files {
+		var count int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_versions WHERE workspace_file_id = $1`, file.id).Scan(&count))
+		if i == 0 {
+			assert.Equal(t, 1, count, "the one-hour file override is shorter than the one-day workspace policy")
+		} else {
+			assert.Equal(t, 2, count, "inherited and longer file overrides retain the two-hour-old version")
+		}
+		var operations int
+		require.NoError(t, db.QueryRow(`
+			SELECT COUNT(*) FROM file_version_operations
+			WHERE workspace_file_id = $1 AND action = 'upload_complete'`, file.id).Scan(&operations))
+		if i == 0 {
+			assert.Zero(t, operations, "operation history follows the file's current one-hour override")
+		} else {
+			assert.Equal(t, 1, operations, "inherited and longer overrides keep the two-hour-old operation")
+		}
+	}
+}
+
 func TestVersionRetention_PendingReleaseCompletesAfterLogicalFileDeletion(t *testing.T) {
 	db := openVersionTestDB(t)
 	_, fileID, _ := seedPersonalRetentionVersions(t, db, 2, 1)
@@ -281,9 +372,159 @@ func TestVersionRetention_PendingReleaseCompletesAfterLogicalFileDeletion(t *tes
 	assertPersonalRetentionState(t, db, uuid.Nil, fileID, 0, 0, 0)
 }
 
+func TestVersionOperationCleanupUsesCurrentFilePolicyWithoutCountPurging(t *testing.T) {
+	db := openVersionTestDB(t)
+	ownerID, firstFileID, _ := seedPersonalRetentionVersions(t, db, 1, 1)
+	secondFileID := insertRetentionFile(t, db, ownerID, "inherited.txt")
+	_, err := db.Exec(`UPDATE files SET version_retention_seconds = 3600 WHERE id = $1`, firstFileID)
+	require.NoError(t, err)
+
+	fixedNow := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	expiredID := uuid.New()
+	boundaryID := uuid.New()
+	liveID := uuid.New()
+	insertPersonalVersionOperation(
+		t, db, expiredID, firstFileID, fixedNow.Add(-2*time.Hour),
+		"owner@example.com", "Owner <owner@example.com>",
+	)
+	insertPersonalVersionOperation(
+		t, db, boundaryID, firstFileID, fixedNow.Add(-time.Hour),
+		"owner@example.com", "Boundary owner",
+	)
+	insertPersonalVersionOperation(
+		t, db, liveID, secondFileID, fixedNow.Add(-2*time.Hour),
+		"owner@example.com", "Owner <owner@example.com>",
+	)
+	svc := NewVersionRetentionService(zap.NewNop().Sugar(), sqlc.New(db), testRetentionRepository{db: db}, nil, VersionRetentionOptions{
+		BatchSize: 10,
+	})
+	svc.now = func() time.Time { return fixedNow }
+
+	dryRun, err := svc.CleanupOperationHistory(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, dryRun.Candidates, 1)
+	assert.Equal(t, expiredID, dryRun.Candidates[0].ID)
+	assert.Equal(t, int64(3600), dryRun.Candidates[0].EffectiveRetentionSeconds)
+	var before int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_version_operations`).Scan(&before))
+	assert.Equal(t, 3, before)
+
+	live, err := svc.CleanupOperationHistory(t.Context(), false)
+	require.NoError(t, err)
+	assert.True(t, live.Done)
+	assert.Equal(t, int64(1), live.Deleted)
+	var actorID, actorDisplay string
+	require.NoError(t, db.QueryRow(`
+		SELECT actor_id, actor_display FROM file_version_operations WHERE id = $1`, liveID).
+		Scan(&actorID, &actorDisplay))
+	assert.Equal(t, "owner@example.com", actorID)
+	assert.Equal(t, "Owner <owner@example.com>", actorDisplay)
+	var boundaryActor string
+	require.NoError(t, db.QueryRow(`
+		SELECT actor_display FROM file_version_operations WHERE id = $1`, boundaryID).
+		Scan(&boundaryActor))
+	assert.Equal(t, "Boundary owner", boundaryActor, "an event exactly on the boundary is retained")
+}
+
+func TestVersionOperationCleanupFailedUploadUsesWorkspacePolicyAndResumes(t *testing.T) {
+	db := openVersionTestDB(t)
+	ownerID := uuid.New()
+	workspaceID := uuid.New()
+	uploadID := uuid.New()
+	_, err := db.Exec(
+		`INSERT INTO users (id, user_email, plan_id) VALUES ($1, $2, '00000000-0000-0000-0000-000000000001')`,
+		ownerID, "operation-owner-"+ownerID.String()+"@example.test",
+	)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE plans SET version_retention_seconds = 604800 WHERE id = '00000000-0000-0000-0000-000000000001'`)
+	require.NoError(t, err)
+	_, err = db.Exec(
+		`INSERT INTO workspaces (id, slug, name, owner_id, version_retention_seconds) VALUES ($1, $2, 'Cleanup', $3, 7200)`,
+		workspaceID, "cleanup-"+workspaceID.String(), ownerID,
+	)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		INSERT INTO file_uploads
+			(id, owner_id, workspace_id, storage_backend, storage_mapping, file_name, expected_size, status)
+		VALUES ($1, $2, $3, 's3', $4, 'failed.txt', 1, 'failed')`,
+		uploadID, ownerID, workspaceID, uuid.New(),
+	)
+	require.NoError(t, err)
+
+	fixedNow := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 2; i++ {
+		id := uuid.New()
+		_, err = db.Exec(`
+			INSERT INTO file_version_operations (
+				workspace_id, target_upload_id, actor_kind, actor_id, actor_display,
+				action, outcome, correlation_id, attempt_key, created_at
+			) VALUES ($1, $2, 'session', $3, 'Owner', 'upload_complete', 'failed', $4, $5, $6)`,
+			workspaceID, uploadID, ownerID.String(), "correlation-"+id.String(), "attempt-"+id.String(), fixedNow.Add(-90*time.Minute),
+		)
+		require.NoError(t, err)
+	}
+	svc := NewVersionRetentionService(zap.NewNop().Sugar(), sqlc.New(db), testRetentionRepository{db: db}, nil, VersionRetentionOptions{
+		BatchSize: 1,
+	})
+	svc.now = func() time.Time { return fixedNow }
+
+	initial, err := svc.CleanupOperationHistory(t.Context(), true)
+	require.NoError(t, err)
+	assert.Empty(t, initial.Candidates, "the workspace's two-hour override retains ninety-minute-old events")
+
+	_, err = db.Exec(`UPDATE workspaces SET version_retention_seconds = 3600 WHERE id = $1`, workspaceID)
+	require.NoError(t, err)
+	first, err := svc.CleanupOperationHistory(t.Context(), false)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), first.Deleted)
+	assert.False(t, first.Done)
+	assert.NotEmpty(t, first.NextCursor)
+	second, err := svc.CleanupOperationHistory(t.Context(), false)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), second.Deleted)
+	assert.False(t, second.Done)
+	third, err := svc.CleanupOperationHistory(t.Context(), false)
+	require.NoError(t, err)
+	assert.Zero(t, third.Deleted)
+	assert.True(t, third.Done)
+	assert.Empty(t, third.NextCursor)
+}
+
 type testRetentionRepository struct {
 	db      *sql.DB
 	queries *sqlc.Queries
+}
+
+func insertRetentionFile(t *testing.T, db *sql.DB, ownerID uuid.UUID, name string) int32 {
+	t.Helper()
+	var fileID int32
+	require.NoError(t, db.QueryRow(`
+		INSERT INTO files (owner_id, file_name, size, md5_checksum, storage_mapping)
+		VALUES ($1, $2, 10, $3, $4)
+		RETURNING id`,
+		ownerID, name, "checksum-"+uuid.NewString(), uuid.New(),
+	).Scan(&fileID))
+	return fileID
+}
+
+func insertPersonalVersionOperation(
+	t *testing.T,
+	db *sql.DB,
+	id uuid.UUID,
+	fileID int32,
+	createdAt time.Time,
+	actorID, actorDisplay string,
+) {
+	t.Helper()
+	_, err := db.Exec(`
+		INSERT INTO file_version_operations (
+			id, personal_file_id, actor_kind, actor_id, actor_display,
+			action, outcome, correlation_id, attempt_key, created_at
+		) VALUES ($1, $2, 'session', $3, $4, 'upload_complete', 'failed', $5, $6, $7)`,
+		id, fileID, actorID, actorDisplay,
+		"correlation-"+id.String(), "attempt-"+id.String(), createdAt,
+	)
+	require.NoError(t, err)
 }
 
 func (r testRetentionRepository) IsInitialized() bool { return r.db != nil }
@@ -308,7 +549,7 @@ func seedPersonalRetentionVersions(t *testing.T, db *sql.DB, versionCount int, l
 	require.NoError(t, err)
 	_, err = db.Exec(`
 		UPDATE plans
-		SET max_file_versions = $1, version_retention_days = 36500
+		SET max_file_versions = $1, version_retention_seconds = 31536000
 		WHERE id = '00000000-0000-0000-0000-000000000001'`, limit)
 	require.NoError(t, err)
 	var fileID int32

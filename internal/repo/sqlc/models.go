@@ -68,15 +68,18 @@ type EmailVerificationChallenge struct {
 }
 
 type File struct {
-	ID                   int32          `json:"id"`
-	FileName             string         `json:"file_name"`
-	FileType             sql.NullString `json:"file_type"`
-	Size                 sql.NullInt64  `json:"size"`
-	Md5Checksum          string         `json:"md5_checksum"`
-	PrivateDownloadToken sql.NullString `json:"private_download_token"`
-	OwnerID              uuid.UUID      `json:"owner_id"`
-	StorageMapping       uuid.UUID      `json:"storage_mapping"`
-	CreatedAt            time.Time      `json:"created_at"`
+	ID                      int32          `json:"id"`
+	FileName                string         `json:"file_name"`
+	FileType                sql.NullString `json:"file_type"`
+	Size                    sql.NullInt64  `json:"size"`
+	Md5Checksum             string         `json:"md5_checksum"`
+	PrivateDownloadToken    sql.NullString `json:"private_download_token"`
+	OwnerID                 uuid.UUID      `json:"owner_id"`
+	StorageMapping          uuid.UUID      `json:"storage_mapping"`
+	CreatedAt               time.Time      `json:"created_at"`
+	VersionRetentionSeconds sql.NullInt64  `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID  `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime   `json:"retention_updated_at"`
 }
 
 type FileUpload struct {
@@ -211,7 +214,7 @@ type Plan struct {
 	MaxPrivateApiKeys             int64         `json:"max_private_api_keys"`
 	MaxWorkspaceApiKeys           int64         `json:"max_workspace_api_keys"`
 	MaxFileVersions               sql.NullInt64 `json:"max_file_versions"`
-	VersionRetentionDays          sql.NullInt64 `json:"version_retention_days"`
+	VersionRetentionSeconds       int64         `json:"version_retention_seconds"`
 }
 
 type PlanFeature struct {
@@ -261,27 +264,30 @@ type UsersOld struct {
 }
 
 type Workspace struct {
-	ID                   uuid.UUID     `json:"id"`
-	Slug                 string        `json:"slug"`
-	Name                 string        `json:"name"`
-	OwnerID              uuid.UUID     `json:"owner_id"`
-	CreatedAt            time.Time     `json:"created_at"`
-	MaxFileVersions      sql.NullInt64 `json:"max_file_versions"`
-	VersionRetentionDays sql.NullInt64 `json:"version_retention_days"`
-	RetentionUpdatedBy   uuid.NullUUID `json:"retention_updated_by"`
-	RetentionUpdatedAt   sql.NullTime  `json:"retention_updated_at"`
+	ID                      uuid.UUID     `json:"id"`
+	Slug                    string        `json:"slug"`
+	Name                    string        `json:"name"`
+	OwnerID                 uuid.UUID     `json:"owner_id"`
+	CreatedAt               time.Time     `json:"created_at"`
+	MaxFileVersions         sql.NullInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds sql.NullInt64 `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime  `json:"retention_updated_at"`
 }
 
 type WorkspaceFile struct {
-	ID          uuid.UUID      `json:"id"`
-	WorkspaceID uuid.UUID      `json:"workspace_id"`
-	UploadedBy  uuid.UUID      `json:"uploaded_by"`
-	FileName    string         `json:"file_name"`
-	FileType    sql.NullString `json:"file_type"`
-	Size        int64          `json:"size"`
-	Md5Checksum sql.NullString `json:"md5_checksum"`
-	Path        string         `json:"path"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID                      uuid.UUID      `json:"id"`
+	WorkspaceID             uuid.UUID      `json:"workspace_id"`
+	UploadedBy              uuid.UUID      `json:"uploaded_by"`
+	FileName                string         `json:"file_name"`
+	FileType                sql.NullString `json:"file_type"`
+	Size                    int64          `json:"size"`
+	Md5Checksum             sql.NullString `json:"md5_checksum"`
+	Path                    string         `json:"path"`
+	CreatedAt               time.Time      `json:"created_at"`
+	VersionRetentionSeconds sql.NullInt64  `json:"version_retention_seconds"`
+	RetentionUpdatedBy      uuid.NullUUID  `json:"retention_updated_by"`
+	RetentionUpdatedAt      sql.NullTime   `json:"retention_updated_at"`
 }
 
 type WorkspaceInvite struct {

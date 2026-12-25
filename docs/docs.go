@@ -1226,6 +1226,119 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/files/{file_id}/retention": {
+            "get": {
+                "description": "Returns the file override, effective age duration and source, and audit metadata for the personal-file owner.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Files"
+                ],
+                "summary": "Get personal file version retention",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Personal file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_PersonalFileRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Sets an explicit 3600–31536000 second override or clears it to inherit the plan. Changes are evaluated by a later retention run and never delete versions immediately.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Files"
+                ],
+                "summary": "Update personal file version retention",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Personal file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "File retention override update",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FileRetentionUpdateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_PersonalFileRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/files/{file_id}/version-operations": {
             "get": {
                 "description": "Returns newest-first version operation history with an opaque pagination cursor.",
@@ -3555,6 +3668,145 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/workspaces/{workspace_id}/files/{file_id}/retention": {
+            "get": {
+                "description": "Returns the file override, effective age duration and source, and audit metadata for workspace owners and admins.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace Files"
+                ],
+                "summary": "Get workspace file version retention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "workspace_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_WorkspaceFileRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Sets an explicit 3600–31536000 second override or clears it to inherit the workspace or plan policy. Only workspace owners and admins may update it, and changes never delete versions immediately.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace Files"
+                ],
+                "summary": "Update workspace file version retention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "workspace_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace file ID",
+                        "name": "file_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "File retention override update",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FileRetentionUpdateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIResponse-service_WorkspaceFileRetentionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/workspaces/{workspace_id}/files/{file_id}/version-operations": {
             "get": {
                 "description": "Returns newest-first version operation history with an opaque pagination cursor.",
@@ -4153,7 +4405,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions.",
+                "description": "Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Age overrides must be 3600–31536000 seconds and cannot exceed the plan bound. Changes never delete versions immediately.",
                 "produces": [
                     "application/json"
                 ],
@@ -4875,6 +5127,21 @@ const docTemplate = `{
                 }
             }
         },
+        "api.APIResponse-service_PersonalFileRetentionResult": {
+            "type": "object",
+            "properties": {
+                "msg": {
+                    "type": "string"
+                },
+                "response": {
+                    "$ref": "#/definitions/service.PersonalFileRetentionResult"
+                },
+                "status": {
+                    "type": "integer",
+                    "example": 200
+                }
+            }
+        },
         "api.APIResponse-service_QuickShareResult": {
             "type": "object",
             "properties": {
@@ -4913,6 +5180,21 @@ const docTemplate = `{
                 },
                 "response": {
                     "$ref": "#/definitions/service.VersionOperationPage"
+                },
+                "status": {
+                    "type": "integer",
+                    "example": 200
+                }
+            }
+        },
+        "api.APIResponse-service_WorkspaceFileRetentionResult": {
+            "type": "object",
+            "properties": {
+                "msg": {
+                    "type": "string"
+                },
+                "response": {
+                    "$ref": "#/definitions/service.WorkspaceFileRetentionResult"
                 },
                 "status": {
                     "type": "integer",
@@ -5112,6 +5394,16 @@ const docTemplate = `{
                 },
                 "source": {
                     "type": "string"
+                }
+            }
+        },
+        "api.FileRetentionUpdateRequest": {
+            "type": "object",
+            "properties": {
+                "version_retention_seconds": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "example": 3600
                 }
             }
         },
@@ -5930,10 +6222,10 @@ const docTemplate = `{
                     "x-nullable": true,
                     "example": 25
                 },
-                "version_retention_days": {
+                "version_retention_seconds": {
                     "type": "integer",
                     "x-nullable": true,
-                    "example": 180
+                    "example": 604800
                 }
             }
         },
@@ -6153,6 +6445,38 @@ const docTemplate = `{
                     }
                 },
                 "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.PersonalFileRetentionResult": {
+            "type": "object",
+            "properties": {
+                "file_id": {
+                    "type": "integer"
+                },
+                "next_evaluation": {
+                    "type": "string"
+                },
+                "plan_version_retention_seconds": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "updated_by": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "version_retention_seconds": {
+                    "type": "integer"
+                },
+                "version_retention_seconds_override": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "version_retention_seconds_source": {
                     "type": "string"
                 }
             }
@@ -6390,6 +6714,44 @@ const docTemplate = `{
                 }
             }
         },
+        "service.WorkspaceFileRetentionResult": {
+            "type": "object",
+            "properties": {
+                "file_id": {
+                    "type": "string"
+                },
+                "next_evaluation": {
+                    "type": "string"
+                },
+                "plan_version_retention_seconds": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "updated_by": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "version_retention_seconds": {
+                    "type": "integer"
+                },
+                "version_retention_seconds_override": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "version_retention_seconds_source": {
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "string"
+                },
+                "workspace_version_retention_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
         "service.WorkspaceFileTreeEntry": {
             "type": "object",
             "properties": {
@@ -6563,9 +6925,8 @@ const docTemplate = `{
                     "type": "integer",
                     "x-nullable": true
                 },
-                "plan_version_retention_days": {
-                    "type": "integer",
-                    "x-nullable": true
+                "plan_version_retention_seconds": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string",
@@ -6575,18 +6936,17 @@ const docTemplate = `{
                     "type": "string",
                     "x-nullable": true
                 },
-                "version_retention_days": {
+                "version_retention_seconds": {
+                    "type": "integer"
+                },
+                "version_retention_seconds_override": {
                     "type": "integer",
                     "x-nullable": true
                 },
-                "version_retention_days_override": {
-                    "type": "integer",
-                    "x-nullable": true
-                },
-                "version_retention_days_override_eligible": {
+                "version_retention_seconds_override_eligible": {
                     "type": "boolean"
                 },
-                "version_retention_days_source": {
+                "version_retention_seconds_source": {
                     "type": "string"
                 },
                 "workspace_id": {

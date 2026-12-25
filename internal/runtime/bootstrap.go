@@ -30,6 +30,7 @@ type baseRuntime struct {
 	WorkspaceService       service.WorkspaceService
 	WorkspaceFileService   service.WorkspaceFileService
 	WorkspaceRetention     service.WorkspaceRetentionService
+	FileRetention          service.FileRetentionService
 	VersionRetention       *service.VersionRetentionService
 	ApiKeyService          service.APIKeyService
 	PasswordAuthService    service.PasswordAuthService
@@ -134,6 +135,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 	workspaceSvc := service.NewWorkspaceService(log, repository.Queries(), repository, bucketHandler)
 	workspaceFileSvc := service.NewWorkspaceFileServiceWithVersionOperations(log, repository.Queries(), bucketHandler, repository, operationRecorder)
 	workspaceRetentionSvc := service.NewWorkspaceRetentionService(log, repository.Queries(), repository)
+	fileRetentionSvc := service.NewFileRetentionService(log, repository.Queries(), repository)
 	versionOperationsSvc := service.NewVersionOperationHistoryService(log, repository.Queries())
 	versionRetentionSvc := service.NewVersionRetentionService(
 		log,
@@ -168,6 +170,7 @@ func BuildBaseRuntime(log *zap.SugaredLogger, baseConfig *config.BaseRuntimeConf
 		WorkspaceService:       workspaceSvc,
 		WorkspaceFileService:   workspaceFileSvc,
 		WorkspaceRetention:     workspaceRetentionSvc,
+		FileRetention:          fileRetentionSvc,
 		VersionRetention:       versionRetentionSvc,
 		ApiKeyService:          apiKeySvc,
 		PasswordAuthService:    passwordAuthSvc,

@@ -39,10 +39,10 @@ func TestGetWorkspaceRetention(t *testing.T) {
 			assert.Equal(t, workspaceID, gotWorkspaceID)
 			assert.Equal(t, callerID, gotCallerID)
 			return &service.WorkspaceRetentionResult{
-				WorkspaceID:                workspaceID,
-				MaxFileVersionsSource:      service.RetentionSourcePlan,
-				VersionRetentionDaysSource: service.RetentionSourcePlan,
-				NextEvaluation:             "deferred",
+				WorkspaceID:                   workspaceID,
+				MaxFileVersionsSource:         service.RetentionSourcePlan,
+				VersionRetentionSecondsSource: service.RetentionSourcePlan,
+				NextEvaluation:                "deferred",
 			}, nil
 		},
 	}
@@ -70,9 +70,9 @@ func TestUpdateWorkspaceRetentionDistinguishesOmittedAndNull(t *testing.T) {
 			assert.Equal(t, callerID, gotCallerID)
 			assert.True(t, req.MaxFileVersions.Set)
 			assert.Nil(t, req.MaxFileVersions.Value)
-			assert.True(t, req.VersionRetentionDays.Set)
-			require.NotNil(t, req.VersionRetentionDays.Value)
-			assert.Equal(t, int64(30), *req.VersionRetentionDays.Value)
+			assert.True(t, req.VersionRetentionSeconds.Set)
+			require.NotNil(t, req.VersionRetentionSeconds.Value)
+			assert.Equal(t, int64(3600), *req.VersionRetentionSeconds.Value)
 			return &service.WorkspaceRetentionResult{WorkspaceID: workspaceID}, nil
 		},
 	}
@@ -82,7 +82,7 @@ func TestUpdateWorkspaceRetentionDistinguishesOmittedAndNull(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPatch,
 		"/workspaces/"+workspaceID.String()+"/retention",
-		strings.NewReader(`{"max_file_versions":null,"version_retention_days":30}`),
+		strings.NewReader(`{"max_file_versions":null,"version_retention_seconds":3600}`),
 	)
 	req = injectAuth(req, "owner@example.com", callerID.String(), defaultPlan(uuid.NewString()))
 	rec := httptest.NewRecorder()

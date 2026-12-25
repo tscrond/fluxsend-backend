@@ -53,7 +53,7 @@ func (s *CoreHandlers) getWorkspaceRetention(w http.ResponseWriter, r *http.Requ
 
 // updateWorkspaceRetention changes optional workspace retention overrides.
 // @Summary Update workspace version retention
-// @Description Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Non-null overrides must be positive and within a finite plan bound, cannot opt out to unlimited, and do not delete versions.
+// @Description Sets or clears workspace overrides. Omitted fields preserve their current override; JSON null inherits the plan value. Age overrides must be 3600–31536000 seconds and cannot exceed the plan bound. Changes never delete versions immediately.
 // @Tags Workspaces
 // @Param workspace_id path string true "Workspace ID"
 // @Param request body WorkspaceRetentionUpdateRequest true "Retention override update"
@@ -109,13 +109,19 @@ func decodeWorkspaceRetentionUpdateRequest(r *http.Request) (service.WorkspaceRe
 	if fields == nil {
 		return req, errInvalidWorkspaceRetentionRequest
 	}
+	if _, ok := fields["version_retention_days"]; ok {
+		return req, &service.PlanValidationError{
+			Field: "version_retention_days",
+			Rule:  "is no longer supported; use version_retention_seconds",
+		}
+	}
 	if raw, ok := fields["max_file_versions"]; ok {
 		if err := decodeNullableInt64(raw, "max_file_versions", &req.MaxFileVersions); err != nil {
 			return req, err
 		}
 	}
-	if raw, ok := fields["version_retention_days"]; ok {
-		if err := decodeNullableInt64(raw, "version_retention_days", &req.VersionRetentionDays); err != nil {
+	if raw, ok := fields["version_retention_seconds"]; ok {
+		if err := decodeNullableInt64(raw, "version_retention_seconds", &req.VersionRetentionSeconds); err != nil {
 			return req, err
 		}
 	}

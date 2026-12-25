@@ -69,20 +69,20 @@ func TestVersionRetentionMigrations(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, migrations.Up())
-	rows, err := db.Query(`SELECT max_file_versions, version_retention_days FROM plans`)
+	rows, err := db.Query(`SELECT max_file_versions, version_retention_seconds FROM plans`)
 	require.NoError(t, err)
 	defer rows.Close()
 	count := 0
 	for rows.Next() {
-		var versions, days int64
-		require.NoError(t, rows.Scan(&versions, &days))
+		var versions, seconds int64
+		require.NoError(t, rows.Scan(&versions, &seconds))
 		require.Equal(t, int64(50), versions)
-		require.Equal(t, int64(365), days)
+		require.Equal(t, int64(604800), seconds)
 		count++
 	}
 	require.GreaterOrEqual(t, count, 4)
 
-	var omittedVersions, omittedDays, nullVersions, nullDays sql.NullInt64
+	var omittedVersions, omittedSeconds, nullVersions, nullSeconds sql.NullInt64
 	err = db.QueryRow(`
 		INSERT INTO plans (
 			name, max_total_storage_bytes, max_file_size_bytes, max_files,
@@ -91,11 +91,11 @@ func TestVersionRetentionMigrations(t *testing.T) {
 			max_users_workspace, max_workspace_folders,
 			max_private_api_keys, max_workspace_api_keys
 		) VALUES ('omitted', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
-		RETURNING max_file_versions, version_retention_days`,
-	).Scan(&omittedVersions, &omittedDays)
+		RETURNING max_file_versions, version_retention_seconds`,
+	).Scan(&omittedVersions, &omittedSeconds)
 	require.NoError(t, err)
 	require.Equal(t, int64(50), omittedVersions.Int64)
-	require.Equal(t, int64(365), omittedDays.Int64)
+	require.Equal(t, int64(604800), omittedSeconds.Int64)
 
 	err = db.QueryRow(`
 		INSERT INTO plans (
@@ -104,25 +104,86 @@ func TestVersionRetentionMigrations(t *testing.T) {
 			max_user_workspaces, max_total_storage_bytes_workspace,
 			max_users_workspace, max_workspace_folders,
 			max_private_api_keys, max_workspace_api_keys,
-			max_file_versions, version_retention_days
-		) VALUES ('unlimited', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, NULL, NULL)
-		RETURNING max_file_versions, version_retention_days`,
-	).Scan(&nullVersions, &nullDays)
+			max_file_versions, version_retention_seconds
+		) VALUES ('unlimited', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, NULL, 3600)
+		RETURNING max_file_versions, version_retention_seconds`,
+	).Scan(&nullVersions, &nullSeconds)
 	require.NoError(t, err)
 	require.False(t, nullVersions.Valid)
-	require.False(t, nullDays.Valid)
+	require.Equal(t, int64(3600), nullSeconds.Int64)
 
-	var inheritedVersions, inheritedDays sql.NullInt64
+	var inheritedVersions, inheritedSeconds sql.NullInt64
 	var updatedBy uuid.NullUUID
 	var updatedAt sql.NullTime
 	err = db.QueryRow(`
-		SELECT max_file_versions, version_retention_days, retention_updated_by, retention_updated_at
+		SELECT max_file_versions, version_retention_seconds, retention_updated_by, retention_updated_at
 		FROM workspaces WHERE id = $1`,
 		workspaceID,
-	).Scan(&inheritedVersions, &inheritedDays, &updatedBy, &updatedAt)
+	).Scan(&inheritedVersions, &inheritedSeconds, &updatedBy, &updatedAt)
 	require.NoError(t, err)
 	require.False(t, inheritedVersions.Valid, "existing workspaces must inherit their plan")
-	require.False(t, inheritedDays.Valid, "existing workspaces must inherit their plan")
+	require.False(t, inheritedSeconds.Valid, "existing workspaces must inherit their plan")
 	require.False(t, updatedBy.Valid)
 	require.False(t, updatedAt.Valid)
+
+	_, err = db.Exec(`
+		INSERT INTO plans (
+			name, max_total_storage_bytes, max_file_size_bytes, max_files,
+			max_files_sent_per_day, max_shares_per_day, version_retention_seconds
+		) VALUES ('null-age', 1, 1, 1, 1, 1, NULL)`)
+	require.Error(t, err, "plan age retention is always finite")
+
+	var fileID int32
+	var fileSeconds sql.NullInt64
+	var fileUpdatedBy uuid.NullUUID
+	var fileUpdatedAt sql.NullTime
+	err = db.QueryRow(`
+		INSERT INTO files (owner_id, file_name, md5_checksum)
+		VALUES ($1, 'migration.txt', 'checksum')
+		RETURNING id, version_retention_seconds, retention_updated_by, retention_updated_at`,
+		ownerID,
+	).Scan(&fileID, &fileSeconds, &fileUpdatedBy, &fileUpdatedAt)
+	require.NoError(t, err)
+	require.False(t, fileSeconds.Valid, "existing and new files inherit until given an override")
+	require.False(t, fileUpdatedBy.Valid)
+	require.False(t, fileUpdatedAt.Valid)
+
+	workspaceFileID := uuid.New()
+	var workspaceFileSeconds sql.NullInt64
+	var workspaceFileUpdatedBy uuid.NullUUID
+	var workspaceFileUpdatedAt sql.NullTime
+	err = db.QueryRow(`
+		INSERT INTO workspace_files (id, workspace_id, uploaded_by, file_name)
+		VALUES ($1, $2, $3, 'migration.txt')
+		RETURNING version_retention_seconds, retention_updated_by, retention_updated_at`,
+		workspaceFileID, workspaceID, ownerID,
+	).Scan(&workspaceFileSeconds, &workspaceFileUpdatedBy, &workspaceFileUpdatedAt)
+	require.NoError(t, err)
+	require.False(t, workspaceFileSeconds.Valid, "workspace files inherit until given an override")
+	require.False(t, workspaceFileUpdatedBy.Valid)
+	require.False(t, workspaceFileUpdatedAt.Valid)
+
+	_, err = db.Exec(`UPDATE files SET version_retention_seconds = 3599 WHERE id = $1`, fileID)
+	require.Error(t, err)
+	_, err = db.Exec(`UPDATE workspace_files SET version_retention_seconds = 31536001 WHERE id = $1`, workspaceFileID)
+	require.Error(t, err)
+
+	operationID := uuid.New()
+	uploadID := uuid.New()
+	_, err = db.Exec(`
+		INSERT INTO file_version_operations (
+			id, workspace_id, target_upload_id, actor_kind, actor_id,
+			action, outcome, correlation_id, attempt_key
+		) VALUES ($1, $2, $3, 'session', $4, 'upload_complete', 'failed', $5, $6)`,
+		operationID, workspaceID, uploadID, ownerID.String(),
+		"correlation-"+operationID.String(), "attempt-"+operationID.String(),
+	)
+	require.NoError(t, err, "failed workspace upload history can retain its workspace association")
+
+	require.NoError(t, migrations.Steps(-1), "the new migration must roll back with retained upload history")
+	var rolledBackWorkspaceID uuid.NullUUID
+	require.NoError(t, db.QueryRow(`
+		SELECT workspace_id FROM file_version_operations WHERE id = $1`, operationID).
+		Scan(&rolledBackWorkspaceID))
+	require.False(t, rolledBackWorkspaceID.Valid)
 }

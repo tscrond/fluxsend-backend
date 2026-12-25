@@ -44,7 +44,7 @@ INSERT INTO plans (
     max_private_api_keys,
     max_workspace_api_keys,
     max_file_versions,
-    version_retention_days
+    version_retention_seconds
 )
 VALUES (
     $1,
@@ -86,10 +86,10 @@ SET
             THEN sqlc.narg(max_file_versions)
         ELSE max_file_versions
     END,
-    version_retention_days = CASE
-        WHEN sqlc.arg(set_version_retention_days)::BOOLEAN
-            THEN sqlc.narg(version_retention_days)
-        ELSE version_retention_days
+    version_retention_seconds = CASE
+        WHEN sqlc.arg(set_version_retention_seconds)::BOOLEAN
+            THEN sqlc.narg(version_retention_seconds)
+        ELSE version_retention_seconds
     END
 WHERE id = $14
 RETURNING *;

@@ -30,10 +30,11 @@ type AdminService interface {
 }
 
 const (
-	defaultMaxFileVersions      int64 = 50
-	defaultVersionRetentionDays int64 = 365
-	maxPlanFileVersions         int64 = 10000
-	maxPlanRetentionDays        int64 = 36500
+	defaultMaxFileVersions         int64 = 50
+	defaultVersionRetentionSeconds int64 = 604800
+	minVersionRetentionSeconds     int64 = 3600
+	maxPlanFileVersions            int64 = 10000
+	maxVersionRetentionSeconds     int64 = 31536000
 )
 
 type OptionalNullableInt64 struct {
@@ -79,7 +80,24 @@ type CreatePlanRequest struct {
 	MaxPrivateAPIKeys             int64                 `json:"max_private_api_keys"`
 	MaxWorkspaceAPIKeys           int64                 `json:"max_workspace_api_keys"`
 	MaxFileVersions               OptionalNullableInt64 `json:"max_file_versions"`
-	VersionRetentionDays          OptionalNullableInt64 `json:"version_retention_days"`
+	VersionRetentionSeconds       OptionalNullableInt64 `json:"version_retention_seconds"`
+	legacyVersionRetentionDays    bool
+}
+
+func (r *CreatePlanRequest) UnmarshalJSON(data []byte) error {
+	type requestAlias CreatePlanRequest
+	var decoded requestAlias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	_, legacy := fields["version_retention_days"]
+	*r = CreatePlanRequest(decoded)
+	r.legacyVersionRetentionDays = legacy
+	return nil
 }
 
 type PlanResult struct {
@@ -99,7 +117,7 @@ type PlanResult struct {
 	MaxPrivateAPIKeys             int64     `json:"max_private_api_keys"`
 	MaxWorkspaceAPIKeys           int64     `json:"max_workspace_api_keys"`
 	MaxFileVersions               *int64    `json:"max_file_versions"`
-	VersionRetentionDays          *int64    `json:"version_retention_days"`
+	VersionRetentionSeconds       int64     `json:"version_retention_seconds"`
 }
 
 type adminService struct {
@@ -157,6 +175,9 @@ func (s *adminService) GetPlan(ctx context.Context, id uuid.UUID) (PlanResult, e
 }
 
 func (s *adminService) CreatePlan(ctx context.Context, req CreatePlanRequest) (PlanResult, error) {
+	if err := rejectLegacyRetentionRequest(req); err != nil {
+		return PlanResult{}, err
+	}
 	if req.Name == "" {
 		return PlanResult{}, &PlanValidationError{Field: "name", Rule: "is required"}
 	}
@@ -164,14 +185,14 @@ func (s *adminService) CreatePlan(ctx context.Context, req CreatePlanRequest) (P
 	if req.MaxFileVersions.Set {
 		maxFileVersions = req.MaxFileVersions.Value
 	}
-	versionRetentionDays := defaultRetentionValue(defaultVersionRetentionDays)
-	if req.VersionRetentionDays.Set {
-		versionRetentionDays = req.VersionRetentionDays.Value
+	versionRetentionSeconds := defaultRetentionValue(defaultVersionRetentionSeconds)
+	if req.VersionRetentionSeconds.Set {
+		versionRetentionSeconds = req.VersionRetentionSeconds.Value
 	}
 	if err := validatePlanRetention("max_file_versions", maxFileVersions, maxPlanFileVersions); err != nil {
 		return PlanResult{}, err
 	}
-	if err := validatePlanRetention("version_retention_days", versionRetentionDays, maxPlanRetentionDays); err != nil {
+	if err := validateVersionRetentionSeconds("version_retention_seconds", versionRetentionSeconds); err != nil {
 		return PlanResult{}, err
 	}
 	plan, err := s.repository.Queries().CreatePlanAdmin(ctx, sqlc.CreatePlanAdminParams{
@@ -189,7 +210,7 @@ func (s *adminService) CreatePlan(ctx context.Context, req CreatePlanRequest) (P
 		MaxPrivateApiKeys:             req.MaxPrivateAPIKeys,
 		MaxWorkspaceApiKeys:           req.MaxWorkspaceAPIKeys,
 		MaxFileVersions:               nullableInt64Value(maxFileVersions),
-		VersionRetentionDays:          nullableInt64Value(versionRetentionDays),
+		VersionRetentionSeconds:       *versionRetentionSeconds,
 	})
 	if err != nil {
 		return PlanResult{}, err
@@ -198,6 +219,9 @@ func (s *adminService) CreatePlan(ctx context.Context, req CreatePlanRequest) (P
 }
 
 func (s *adminService) UpdatePlan(ctx context.Context, id uuid.UUID, req CreatePlanRequest) (PlanResult, error) {
+	if err := rejectLegacyRetentionRequest(req); err != nil {
+		return PlanResult{}, err
+	}
 	if req.Name == "" {
 		return PlanResult{}, &PlanValidationError{Field: "name", Rule: "is required"}
 	}
@@ -206,8 +230,8 @@ func (s *adminService) UpdatePlan(ctx context.Context, id uuid.UUID, req CreateP
 			return PlanResult{}, err
 		}
 	}
-	if req.VersionRetentionDays.Set {
-		if err := validatePlanRetention("version_retention_days", req.VersionRetentionDays.Value, maxPlanRetentionDays); err != nil {
+	if req.VersionRetentionSeconds.Set {
+		if err := validateVersionRetentionSeconds("version_retention_seconds", req.VersionRetentionSeconds.Value); err != nil {
 			return PlanResult{}, err
 		}
 	}
@@ -228,13 +252,23 @@ func (s *adminService) UpdatePlan(ctx context.Context, id uuid.UUID, req CreateP
 		ID:                            id,
 		SetMaxFileVersions:            req.MaxFileVersions.Set,
 		MaxFileVersions:               nullableInt64Value(req.MaxFileVersions.Value),
-		SetVersionRetentionDays:       req.VersionRetentionDays.Set,
-		VersionRetentionDays:          nullableInt64Value(req.VersionRetentionDays.Value),
+		SetVersionRetentionSeconds:    req.VersionRetentionSeconds.Set,
+		VersionRetentionSeconds:       nullableInt64Value(req.VersionRetentionSeconds.Value),
 	})
 	if err != nil {
 		return PlanResult{}, err
 	}
 	return planResult(plan), nil
+}
+
+func rejectLegacyRetentionRequest(req CreatePlanRequest) error {
+	if !req.legacyVersionRetentionDays {
+		return nil
+	}
+	return &PlanValidationError{
+		Field: "version_retention_days",
+		Rule:  "is no longer supported; use version_retention_seconds",
+	}
 }
 
 func defaultRetentionValue(value int64) *int64 {
@@ -247,6 +281,16 @@ func validatePlanRetention(field string, value *int64, maximum int64) error {
 	}
 	if *value < 1 || *value > maximum {
 		return &PlanValidationError{Field: field, Rule: fmt.Sprintf("must be between 1 and %d", maximum)}
+	}
+	return nil
+}
+
+func validateVersionRetentionSeconds(field string, value *int64) error {
+	if value == nil || *value < minVersionRetentionSeconds || *value > maxVersionRetentionSeconds {
+		return &PlanValidationError{
+			Field: field,
+			Rule:  fmt.Sprintf("must be between %d and %d", minVersionRetentionSeconds, maxVersionRetentionSeconds),
+		}
 	}
 	return nil
 }
@@ -276,7 +320,7 @@ func planResult(plan sqlc.Plan) PlanResult {
 		MaxPrivateAPIKeys:             plan.MaxPrivateApiKeys,
 		MaxWorkspaceAPIKeys:           plan.MaxWorkspaceApiKeys,
 		MaxFileVersions:               nullableInt64Ptr(plan.MaxFileVersions),
-		VersionRetentionDays:          nullableInt64Ptr(plan.VersionRetentionDays),
+		VersionRetentionSeconds:       plan.VersionRetentionSeconds,
 	}
 }
 

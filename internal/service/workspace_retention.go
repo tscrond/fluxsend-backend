@@ -18,29 +18,30 @@ import (
 const (
 	RetentionSourcePlan      = "plan"
 	RetentionSourceWorkspace = "workspace"
+	RetentionSourceFile      = "file"
 	RetentionSourceUnlimited = "unlimited"
 )
 
 type WorkspaceRetentionUpdateRequest struct {
-	MaxFileVersions      OptionalNullableInt64 `json:"max_file_versions"`
-	VersionRetentionDays OptionalNullableInt64 `json:"version_retention_days"`
+	MaxFileVersions         OptionalNullableInt64 `json:"max_file_versions"`
+	VersionRetentionSeconds OptionalNullableInt64 `json:"version_retention_seconds"`
 }
 
 type WorkspaceRetentionResult struct {
-	WorkspaceID                          uuid.UUID  `json:"workspace_id"`
-	MaxFileVersions                      *int64     `json:"max_file_versions" extensions:"x-nullable"`
-	MaxFileVersionsSource                string     `json:"max_file_versions_source"`
-	VersionRetentionDays                 *int64     `json:"version_retention_days" extensions:"x-nullable"`
-	VersionRetentionDaysSource           string     `json:"version_retention_days_source"`
-	MaxFileVersionsOverride              *int64     `json:"max_file_versions_override" extensions:"x-nullable"`
-	VersionRetentionDaysOverride         *int64     `json:"version_retention_days_override" extensions:"x-nullable"`
-	PlanMaxFileVersions                  *int64     `json:"plan_max_file_versions" extensions:"x-nullable"`
-	PlanVersionRetentionDays             *int64     `json:"plan_version_retention_days" extensions:"x-nullable"`
-	MaxFileVersionsOverrideEligible      bool       `json:"max_file_versions_override_eligible"`
-	VersionRetentionDaysOverrideEligible bool       `json:"version_retention_days_override_eligible"`
-	NextEvaluation                       string     `json:"next_evaluation"`
-	UpdatedBy                            *uuid.UUID `json:"updated_by" extensions:"x-nullable"`
-	UpdatedAt                            *string    `json:"updated_at" extensions:"x-nullable"`
+	WorkspaceID                             uuid.UUID  `json:"workspace_id"`
+	MaxFileVersions                         *int64     `json:"max_file_versions" extensions:"x-nullable"`
+	MaxFileVersionsSource                   string     `json:"max_file_versions_source"`
+	VersionRetentionSeconds                 int64      `json:"version_retention_seconds"`
+	VersionRetentionSecondsSource           string     `json:"version_retention_seconds_source"`
+	MaxFileVersionsOverride                 *int64     `json:"max_file_versions_override" extensions:"x-nullable"`
+	VersionRetentionSecondsOverride         *int64     `json:"version_retention_seconds_override" extensions:"x-nullable"`
+	PlanMaxFileVersions                     *int64     `json:"plan_max_file_versions" extensions:"x-nullable"`
+	PlanVersionRetentionSeconds             int64      `json:"plan_version_retention_seconds"`
+	MaxFileVersionsOverrideEligible         bool       `json:"max_file_versions_override_eligible"`
+	VersionRetentionSecondsOverrideEligible bool       `json:"version_retention_seconds_override_eligible"`
+	NextEvaluation                          string     `json:"next_evaluation"`
+	UpdatedBy                               *uuid.UUID `json:"updated_by" extensions:"x-nullable"`
+	UpdatedAt                               *string    `json:"updated_at" extensions:"x-nullable"`
 }
 
 type WorkspaceRetentionService interface {
@@ -120,14 +121,18 @@ func (s *workspaceRetentionService) UpdateWorkspaceRetention(ctx context.Context
 			return nil, err
 		}
 	}
-	versionRetentionDays := nullableInt64Ptr(policy.VersionRetentionDays)
-	if req.VersionRetentionDays.Set {
-		versionRetentionDays = req.VersionRetentionDays.Value
-		if err := validateWorkspaceRetention("version_retention_days", versionRetentionDays, plan.VersionRetentionDays); err != nil {
+	versionRetentionSeconds := nullableInt64Ptr(policy.VersionRetentionSeconds)
+	if req.VersionRetentionSeconds.Set {
+		versionRetentionSeconds = req.VersionRetentionSeconds.Value
+		planSeconds := sql.NullInt64{Int64: defaultVersionRetentionSeconds}
+		if owner.PlanID.Valid {
+			planSeconds = sql.NullInt64{Int64: plan.VersionRetentionSeconds, Valid: true}
+		}
+		if err := validateWorkspaceRetentionSeconds("version_retention_seconds", versionRetentionSeconds, planSeconds); err != nil {
 			return nil, err
 		}
 	}
-	if !req.MaxFileVersions.Set && !req.VersionRetentionDays.Set {
+	if !req.MaxFileVersions.Set && !req.VersionRetentionSeconds.Set {
 		result := workspaceRetentionResult(workspaceID, policy)
 		if err := tx.Commit(); err != nil {
 			return nil, err
@@ -136,10 +141,10 @@ func (s *workspaceRetentionService) UpdateWorkspaceRetention(ctx context.Context
 		return result, nil
 	}
 	if err := txq.UpdateWorkspaceRetention(ctx, sqlc.UpdateWorkspaceRetentionParams{
-		ID:                   workspaceID,
-		MaxFileVersions:      nullableInt64Value(maxFileVersions),
-		VersionRetentionDays: nullableInt64Value(versionRetentionDays),
-		RetentionUpdatedBy:   uuid.NullUUID{UUID: callerID, Valid: true},
+		ID:                      workspaceID,
+		MaxFileVersions:         nullableInt64Value(maxFileVersions),
+		VersionRetentionSeconds: nullableInt64Value(versionRetentionSeconds),
+		RetentionUpdatedBy:      uuid.NullUUID{UUID: callerID, Valid: true},
 	}); err != nil {
 		return nil, err
 	}
@@ -157,7 +162,7 @@ func (s *workspaceRetentionService) UpdateWorkspaceRetention(ctx context.Context
 		"workspace_id", workspaceID,
 		"caller_id", callerID,
 		"max_file_versions_set", req.MaxFileVersions.Set,
-		"version_retention_days_set", req.VersionRetentionDays.Set,
+		"version_retention_seconds_set", req.VersionRetentionSeconds.Set,
 	)
 	return result, nil
 }
@@ -192,19 +197,44 @@ func validateWorkspaceRetention(field string, value *int64, planValue sql.NullIn
 	return nil
 }
 
+func validateWorkspaceRetentionSeconds(field string, value *int64, planValue sql.NullInt64) error {
+	if value == nil {
+		return nil
+	}
+	if err := validateVersionRetentionSeconds(field, value); err != nil {
+		return err
+	}
+	planSeconds := defaultVersionRetentionSeconds
+	if planValue.Valid {
+		planSeconds = planValue.Int64
+	}
+	if *value > planSeconds {
+		return &PlanValidationError{
+			Field: field,
+			Rule:  fmt.Sprintf("must be between %d and %d", minVersionRetentionSeconds, planSeconds),
+		}
+	}
+	return nil
+}
+
 func workspaceRetentionResult(workspaceID uuid.UUID, policy sqlc.GetWorkspaceRetentionPolicyRow) *WorkspaceRetentionResult {
+	planVersionRetentionSeconds := defaultVersionRetentionSeconds
+	if policy.PlanVersionRetentionSeconds.Valid {
+		planVersionRetentionSeconds = policy.PlanVersionRetentionSeconds.Int64
+	}
 	result := &WorkspaceRetentionResult{
-		WorkspaceID:                          workspaceID,
-		MaxFileVersionsSource:                RetentionSourceUnlimited,
-		VersionRetentionDaysSource:           RetentionSourceUnlimited,
-		MaxFileVersionsOverride:              nullableInt64Ptr(policy.MaxFileVersions),
-		VersionRetentionDaysOverride:         nullableInt64Ptr(policy.VersionRetentionDays),
-		PlanMaxFileVersions:                  nullableInt64Ptr(policy.PlanMaxFileVersions),
-		PlanVersionRetentionDays:             nullableInt64Ptr(policy.PlanVersionRetentionDays),
-		MaxFileVersionsOverrideEligible:      policy.PlanMaxFileVersions.Valid,
-		VersionRetentionDaysOverrideEligible: policy.PlanVersionRetentionDays.Valid,
-		NextEvaluation:                       "deferred",
-		UpdatedBy:                            nullableUUIDPtr(policy.RetentionUpdatedBy),
+		WorkspaceID:                             workspaceID,
+		MaxFileVersionsSource:                   RetentionSourceUnlimited,
+		VersionRetentionSeconds:                 planVersionRetentionSeconds,
+		VersionRetentionSecondsSource:           RetentionSourcePlan,
+		MaxFileVersionsOverride:                 nullableInt64Ptr(policy.MaxFileVersions),
+		VersionRetentionSecondsOverride:         nullableInt64Ptr(policy.VersionRetentionSeconds),
+		PlanMaxFileVersions:                     nullableInt64Ptr(policy.PlanMaxFileVersions),
+		PlanVersionRetentionSeconds:             planVersionRetentionSeconds,
+		MaxFileVersionsOverrideEligible:         policy.PlanMaxFileVersions.Valid,
+		VersionRetentionSecondsOverrideEligible: true,
+		NextEvaluation:                          "deferred",
+		UpdatedBy:                               nullableUUIDPtr(policy.RetentionUpdatedBy),
 	}
 	if policy.PlanMaxFileVersions.Valid {
 		result.MaxFileVersions = nullableInt64Ptr(policy.PlanMaxFileVersions)
@@ -214,13 +244,9 @@ func workspaceRetentionResult(workspaceID uuid.UUID, policy sqlc.GetWorkspaceRet
 			result.MaxFileVersionsSource = RetentionSourceWorkspace
 		}
 	}
-	if policy.PlanVersionRetentionDays.Valid {
-		result.VersionRetentionDays = nullableInt64Ptr(policy.PlanVersionRetentionDays)
-		result.VersionRetentionDaysSource = RetentionSourcePlan
-		if policy.VersionRetentionDays.Valid && policy.VersionRetentionDays.Int64 <= policy.PlanVersionRetentionDays.Int64 {
-			result.VersionRetentionDays = nullableInt64Ptr(policy.VersionRetentionDays)
-			result.VersionRetentionDaysSource = RetentionSourceWorkspace
-		}
+	if policy.VersionRetentionSeconds.Valid && policy.VersionRetentionSeconds.Int64 <= planVersionRetentionSeconds {
+		result.VersionRetentionSeconds = policy.VersionRetentionSeconds.Int64
+		result.VersionRetentionSecondsSource = RetentionSourceWorkspace
 	}
 	if policy.RetentionUpdatedAt.Valid {
 		formatted := policy.RetentionUpdatedAt.Time.UTC().Format(time.RFC3339)

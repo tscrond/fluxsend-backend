@@ -252,6 +252,8 @@ func TestVersionOperations_MigrationAddsHistoryQueryIndexes(t *testing.T) {
 		"file_version_operations_personal_history_idx",
 		"file_version_operations_workspace_history_idx",
 		"file_version_operations_workspace_created_idx",
+		"file_version_operations_cleanup_idx",
+		"file_version_operations_target_upload_idx",
 	} {
 		var exists bool
 		require.NoError(t, db.QueryRow(`
@@ -261,6 +263,42 @@ func TestVersionOperations_MigrationAddsHistoryQueryIndexes(t *testing.T) {
 			)`, index).Scan(&exists))
 		assert.True(t, exists, index)
 	}
+}
+
+func TestVersionOperations_FailedWorkspaceUploadCascadesWithWorkspace(t *testing.T) {
+	db := openVersionTestDB(t)
+	ownerID := uuid.New()
+	workspaceID := uuid.New()
+	uploadID := uuid.New()
+	_, err := db.Exec(`INSERT INTO users (id, user_email) VALUES ($1, $2)`, ownerID, "cascade@example.test")
+	require.NoError(t, err)
+	_, err = db.Exec(
+		`INSERT INTO workspaces (id, slug, name, owner_id) VALUES ($1, $2, 'Cascade', $3)`,
+		workspaceID, "cascade-"+workspaceID.String(), ownerID,
+	)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		INSERT INTO file_uploads
+			(id, owner_id, workspace_id, storage_backend, storage_mapping, file_name, expected_size, status)
+		VALUES ($1, $2, $3, 's3', $4, 'cascade.txt', 1, 'failed')`,
+		uploadID, ownerID, workspaceID, uuid.New(),
+	)
+	require.NoError(t, err)
+	recorder := NewVersionOperationRecorder(sqlc.New(db))
+	require.NoError(t, recorder.Record(t.Context(), sqlc.New(db), VersionOperationInput{
+		DefaultActorKind: operation.ActorSession,
+		DefaultActorID:   ownerID.String(),
+		Action:           VersionActionUploadComplete,
+		Target:           VersionOperationTarget{UploadID: &uploadID, WorkspaceID: &workspaceID},
+		Outcome:          VersionOutcomeFailed,
+		Reason:           "upload_failed",
+	}))
+
+	_, err = db.Exec(`DELETE FROM workspaces WHERE id = $1`, workspaceID)
+	require.NoError(t, err)
+	var operations int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_version_operations`).Scan(&operations))
+	assert.Zero(t, operations)
 }
 
 func currentVersionID(t *testing.T, db *sql.DB, fileID int32) uuid.UUID {

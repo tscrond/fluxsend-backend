@@ -324,7 +324,8 @@ SELECT
   fv.size,
   fv.created_at,
   fv.is_current,
-  fv.storage_key
+  fv.storage_key,
+  f.version_retention_seconds AS file_version_retention_seconds
 FROM file_versions fv
 JOIN files f ON f.id = fv.personal_file_id
 LEFT JOIN file_version_retention_releases release ON release.version_id = fv.id
@@ -335,13 +336,14 @@ ORDER BY fv.personal_file_id, fv.version_number
 `
 
 type ListPersonalRetentionVersionsRow struct {
-	VersionID      uuid.UUID     `json:"version_id"`
-	PersonalFileID sql.NullInt32 `json:"personal_file_id"`
-	VersionNumber  int32         `json:"version_number"`
-	Size           int64         `json:"size"`
-	CreatedAt      time.Time     `json:"created_at"`
-	IsCurrent      bool          `json:"is_current"`
-	StorageKey     string        `json:"storage_key"`
+	VersionID                   uuid.UUID     `json:"version_id"`
+	PersonalFileID              sql.NullInt32 `json:"personal_file_id"`
+	VersionNumber               int32         `json:"version_number"`
+	Size                        int64         `json:"size"`
+	CreatedAt                   time.Time     `json:"created_at"`
+	IsCurrent                   bool          `json:"is_current"`
+	StorageKey                  string        `json:"storage_key"`
+	FileVersionRetentionSeconds sql.NullInt64 `json:"file_version_retention_seconds"`
 }
 
 func (q *Queries) ListPersonalRetentionVersions(ctx context.Context, ownerID uuid.UUID) ([]ListPersonalRetentionVersionsRow, error) {
@@ -361,6 +363,7 @@ func (q *Queries) ListPersonalRetentionVersions(ctx context.Context, ownerID uui
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.StorageKey,
+			&i.FileVersionRetentionSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -383,7 +386,8 @@ SELECT
   fv.size,
   fv.created_at,
   fv.is_current,
-  fv.storage_key
+  fv.storage_key,
+  wf.version_retention_seconds AS file_version_retention_seconds
 FROM file_versions fv
 JOIN workspace_files wf ON wf.id = fv.workspace_file_id
 LEFT JOIN file_version_retention_releases release ON release.version_id = fv.id
@@ -394,13 +398,14 @@ ORDER BY fv.workspace_file_id, fv.version_number
 `
 
 type ListWorkspaceRetentionVersionsRow struct {
-	VersionID       uuid.UUID     `json:"version_id"`
-	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
-	VersionNumber   int32         `json:"version_number"`
-	Size            int64         `json:"size"`
-	CreatedAt       time.Time     `json:"created_at"`
-	IsCurrent       bool          `json:"is_current"`
-	StorageKey      string        `json:"storage_key"`
+	VersionID                   uuid.UUID     `json:"version_id"`
+	WorkspaceFileID             uuid.NullUUID `json:"workspace_file_id"`
+	VersionNumber               int32         `json:"version_number"`
+	Size                        int64         `json:"size"`
+	CreatedAt                   time.Time     `json:"created_at"`
+	IsCurrent                   bool          `json:"is_current"`
+	StorageKey                  string        `json:"storage_key"`
+	FileVersionRetentionSeconds sql.NullInt64 `json:"file_version_retention_seconds"`
 }
 
 func (q *Queries) ListWorkspaceRetentionVersions(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceRetentionVersionsRow, error) {
@@ -420,6 +425,7 @@ func (q *Queries) ListWorkspaceRetentionVersions(ctx context.Context, workspaceI
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.StorageKey,
+			&i.FileVersionRetentionSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -451,7 +457,7 @@ WITH ranked AS (
         AND current_version.is_current
     ) AS has_current,
     p.max_file_versions,
-    p.version_retention_days
+    COALESCE(f.version_retention_seconds, p.version_retention_seconds, 604800) AS version_retention_seconds
   FROM file_versions fv
   JOIN files f ON f.id = fv.personal_file_id
   JOIN users u ON u.id = f.owner_id
@@ -462,15 +468,14 @@ SELECT
   COUNT(*)::BIGINT AS versions,
   COALESCE(SUM(size), 0)::BIGINT AS bytes
 FROM ranked
-WHERE size > 0
-  AND created_at < $1::TIMESTAMPTZ
+WHERE created_at < $1::TIMESTAMPTZ
   AND has_current
   AND (
     (max_file_versions IS NOT NULL AND non_current_rank >= max_file_versions)
     OR (
-      version_retention_days IS NOT NULL
+      version_retention_seconds IS NOT NULL
       AND created_at < $1::TIMESTAMPTZ
-        - (version_retention_days * INTERVAL '1 day')
+        - (version_retention_seconds * INTERVAL '1 second')
     )
   )
 `
@@ -553,8 +558,22 @@ WITH ranked AS (
       WHERE current_version.workspace_file_id = fv.workspace_file_id
         AND current_version.is_current
     ) AS has_current,
-    COALESCE(w.version_retention_days, p.version_retention_days) AS version_retention_days,
-    COALESCE(w.max_file_versions, p.max_file_versions) AS max_file_versions
+    COALESCE(
+      wf.version_retention_seconds,
+      CASE
+        WHEN w.version_retention_seconds IS NOT NULL
+          AND w.version_retention_seconds <= COALESCE(p.version_retention_seconds, 604800)
+          THEN w.version_retention_seconds
+      END,
+      p.version_retention_seconds,
+      604800
+    ) AS version_retention_seconds,
+    CASE
+      WHEN w.max_file_versions IS NOT NULL
+        AND (p.max_file_versions IS NULL OR w.max_file_versions <= p.max_file_versions)
+        THEN w.max_file_versions
+      ELSE p.max_file_versions
+    END AS max_file_versions
   FROM file_versions fv
   JOIN workspace_files wf ON wf.id = fv.workspace_file_id
   JOIN workspaces w ON w.id = wf.workspace_id
@@ -566,15 +585,14 @@ SELECT
   COUNT(*)::BIGINT AS versions,
   COALESCE(SUM(size), 0)::BIGINT AS bytes
 FROM ranked
-WHERE size > 0
-  AND created_at < $1::TIMESTAMPTZ
+WHERE created_at < $1::TIMESTAMPTZ
   AND has_current
   AND (
     (max_file_versions IS NOT NULL AND non_current_rank >= max_file_versions)
     OR (
-      version_retention_days IS NOT NULL
+      version_retention_seconds IS NOT NULL
       AND created_at < $1::TIMESTAMPTZ
-        - (version_retention_days * INTERVAL '1 day')
+        - (version_retention_seconds * INTERVAL '1 second')
     )
   )
 `

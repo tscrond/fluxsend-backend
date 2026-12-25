@@ -52,20 +52,21 @@ type VersionRetentionObserver interface {
 }
 
 type RetentionPolicy struct {
-	MaxVersions   *int64
-	RetentionDays *int64
+	MaxVersions             *int64
+	VersionRetentionSeconds *int64
 }
 
 type RetentionVersion struct {
-	VersionID       uuid.UUID
-	PersonalFileID  *int32
-	WorkspaceFileID *uuid.UUID
-	WorkspaceID     *uuid.UUID
-	VersionNumber   int32
-	Size            int64
-	CreatedAt       time.Time
-	IsCurrent       bool
-	StorageKey      string
+	VersionID                   uuid.UUID
+	PersonalFileID              *int32
+	WorkspaceFileID             *uuid.UUID
+	WorkspaceID                 *uuid.UUID
+	VersionNumber               int32
+	Size                        int64
+	CreatedAt                   time.Time
+	IsCurrent                   bool
+	StorageKey                  string
+	FileVersionRetentionSeconds *int64
 }
 
 type RetentionCandidate struct {
@@ -82,31 +83,35 @@ type RetentionCandidate struct {
 }
 
 type RetentionRunResult struct {
-	Mode           string               `json:"mode"`
-	Scanned        int64                `json:"scanned"`
-	Deleted        int64                `json:"deleted"`
-	Skipped        int64                `json:"skipped"`
-	Failed         int64                `json:"failed"`
-	Bytes          int64                `json:"bytes"`
-	EstimatedBytes int64                `json:"estimated_bytes,omitempty"`
-	Candidates     []RetentionCandidate `json:"candidates,omitempty"`
+	Mode             string                        `json:"mode"`
+	Scanned          int64                         `json:"scanned"`
+	Deleted          int64                         `json:"deleted"`
+	Skipped          int64                         `json:"skipped"`
+	Failed           int64                         `json:"failed"`
+	Bytes            int64                         `json:"bytes"`
+	EstimatedBytes   int64                         `json:"estimated_bytes,omitempty"`
+	Candidates       []RetentionCandidate          `json:"candidates,omitempty"`
+	OperationHistory VersionOperationCleanupResult `json:"operation_history"`
 }
 
 type RetentionProtectionFunc func(context.Context, RetentionCandidate, time.Time) (bool, error)
 
 type VersionRetentionService struct {
-	log       *zap.SugaredLogger
-	queries   sqlc.Querier
-	repo      repo.Repository
-	storage   storagetypes.ObjectStorage
-	options   VersionRetentionOptions
-	now       func() time.Time
-	protect   RetentionProtectionFunc
-	runMu     sync.Mutex
-	cursorMu  sync.Mutex
-	personal  uuid.UUID
-	workspace uuid.UUID
-	nextFirst string
+	log                 *zap.SugaredLogger
+	queries             sqlc.Querier
+	repo                repo.Repository
+	storage             storagetypes.ObjectStorage
+	options             VersionRetentionOptions
+	now                 func() time.Time
+	protect             RetentionProtectionFunc
+	runMu               sync.Mutex
+	cursorMu            sync.Mutex
+	cleanupMu           sync.Mutex
+	personal            uuid.UUID
+	workspace           uuid.UUID
+	nextFirst           string
+	cleanupCursor       uuid.UUID
+	dryRunCleanupCursor uuid.UUID
 }
 
 func NormalizeVersionRetentionOptions(options VersionRetentionOptions) VersionRetentionOptions {
@@ -306,6 +311,11 @@ func (s *VersionRetentionService) run(ctx context.Context, dryRun bool) (result 
 		}
 	}
 
+	cleanupResult, cleanupErr := s.CleanupOperationHistory(ctx, dryRun)
+	result.OperationHistory = cleanupResult
+	if cleanupErr != nil {
+		runErrors = append(runErrors, cleanupErr)
+	}
 	s.updateMetrics(ctx, now, result, len(runErrors) == 0)
 	if dryRun {
 		result.EstimatedBytes = result.bytesAndCandidateTotal()
@@ -458,7 +468,7 @@ func (s *VersionRetentionService) processPersonalScope(
 	if err != nil {
 		return scopeSelection{}, err
 	}
-	policy := RetentionPolicy{}
+	policy := policyFromNulls(sql.NullInt64{}, sql.NullInt64{})
 	if user.PlanID.Valid {
 		var plan sqlc.Plan
 		if dryRun {
@@ -469,7 +479,7 @@ func (s *VersionRetentionService) processPersonalScope(
 		if err != nil {
 			return scopeSelection{}, err
 		}
-		policy = policyFromNulls(plan.MaxFileVersions, plan.VersionRetentionDays)
+		policy = policyFromNulls(plan.MaxFileVersions, sql.NullInt64{Int64: plan.VersionRetentionSeconds, Valid: true})
 	}
 
 	rows, err := txq.ListPersonalRetentionVersions(ctx, ownerID)
@@ -486,6 +496,7 @@ func (s *VersionRetentionService) processPersonalScope(
 			VersionID: row.VersionID, PersonalFileID: &fileID,
 			VersionNumber: row.VersionNumber, Size: row.Size, CreatedAt: row.CreatedAt,
 			IsCurrent: row.IsCurrent, StorageKey: row.StorageKey,
+			FileVersionRetentionSeconds: nullableInt64Ptr(row.FileVersionRetentionSeconds),
 		})
 	}
 	selection := s.selectAndCreateJobs(ctx, txq, ownerID, policy, versions, batchSize, maxBytes, dryRun, now, RetentionScopePersonal)
@@ -538,7 +549,7 @@ func (s *VersionRetentionService) processWorkspaceScope(
 			return scopeSelection{}, policyErr
 		}
 		result := workspaceRetentionResult(workspaceID, p)
-		policy = RetentionPolicy{MaxVersions: result.MaxFileVersions, RetentionDays: result.VersionRetentionDays}
+		policy = RetentionPolicy{MaxVersions: result.MaxFileVersions, VersionRetentionSeconds: &result.VersionRetentionSeconds}
 	} else {
 		if _, err := txq.LockWorkspace(ctx, workspaceID); err != nil {
 			return scopeSelection{}, err
@@ -554,7 +565,7 @@ func (s *VersionRetentionService) processWorkspaceScope(
 		if _, err := txq.LockUserForUpdate(ctx, workspace.OwnerID); err != nil {
 			return scopeSelection{}, err
 		}
-		if p.PlanVersionRetentionDays.Valid || p.PlanMaxFileVersions.Valid {
+		if p.PlanVersionRetentionSeconds.Valid || p.PlanMaxFileVersions.Valid {
 			owner, ownerErr := txq.GetUserById(ctx, workspace.OwnerID)
 			if ownerErr != nil {
 				return scopeSelection{}, ownerErr
@@ -570,7 +581,7 @@ func (s *VersionRetentionService) processWorkspaceScope(
 			}
 		}
 		result := workspaceRetentionResult(workspaceID, p)
-		policy = RetentionPolicy{MaxVersions: result.MaxFileVersions, RetentionDays: result.VersionRetentionDays}
+		policy = RetentionPolicy{MaxVersions: result.MaxFileVersions, VersionRetentionSeconds: &result.VersionRetentionSeconds}
 	}
 
 	rows, err := txq.ListWorkspaceRetentionVersions(ctx, workspaceID)
@@ -588,6 +599,7 @@ func (s *VersionRetentionService) processWorkspaceScope(
 			VersionID: row.VersionID, WorkspaceFileID: &fileID, WorkspaceID: &workspace,
 			VersionNumber: row.VersionNumber, Size: row.Size, CreatedAt: row.CreatedAt,
 			IsCurrent: row.IsCurrent, StorageKey: row.StorageKey,
+			FileVersionRetentionSeconds: nullableInt64Ptr(row.FileVersionRetentionSeconds),
 		})
 	}
 	selection := s.selectAndCreateJobs(ctx, txq, uuid.Nil, policy, versions, batchSize, maxBytes, dryRun, now, RetentionScopeWorkspace)
@@ -741,9 +753,13 @@ func selectRetentionCandidatesByFile(
 	candidates := make([]RetentionCandidate, 0)
 	skipped := 0
 	for _, key := range order {
+		groupPolicy := policy
+		if len(groups[key]) > 0 && groups[key][0].FileVersionRetentionSeconds != nil {
+			groupPolicy.VersionRetentionSeconds = groups[key][0].FileVersionRetentionSeconds
+		}
 		groupCandidates, groupSkipped := selectRetentionCandidates(
 			groups[key],
-			policy,
+			groupPolicy,
 			now,
 			func(candidate RetentionCandidate) bool {
 				if hook == nil {
@@ -778,7 +794,7 @@ func selectRetentionCandidates(
 		}
 		nonCurrent = append(nonCurrent, version)
 	}
-	if !hasCurrent || (policy.MaxVersions == nil && policy.RetentionDays == nil) {
+	if !hasCurrent || (policy.MaxVersions == nil && policy.VersionRetentionSeconds == nil) {
 		return nil, 0
 	}
 	sort.Slice(nonCurrent, func(i, j int) bool {
@@ -799,8 +815,8 @@ func selectRetentionCandidates(
 		}
 	}
 	var cutoff time.Time
-	if policy.RetentionDays != nil && *policy.RetentionDays > 0 {
-		cutoff = now.Add(-time.Duration(*policy.RetentionDays) * 24 * time.Hour)
+	if policy.VersionRetentionSeconds != nil && *policy.VersionRetentionSeconds > 0 {
+		cutoff = now.Add(-time.Duration(*policy.VersionRetentionSeconds) * time.Second)
 	}
 
 	candidates := make([]RetentionCandidate, 0)
@@ -812,7 +828,7 @@ func selectRetentionCandidates(
 			continue
 		}
 		byCount := countEligible[version.VersionID]
-		byAge := policy.RetentionDays != nil && *policy.RetentionDays > 0 && version.CreatedAt.Before(cutoff)
+		byAge := policy.VersionRetentionSeconds != nil && *policy.VersionRetentionSeconds > 0 && version.CreatedAt.Before(cutoff)
 		switch {
 		case byCount && byAge:
 			candidate.Reason = RetentionPolicyReasonCountAndAge
@@ -826,7 +842,7 @@ func selectRetentionCandidates(
 		candidates = append(candidates, candidate)
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
-		if policy.RetentionDays != nil {
+		if policy.VersionRetentionSeconds != nil {
 			if !candidates[i].CreatedAt.Equal(candidates[j].CreatedAt) {
 				return candidates[i].CreatedAt.Before(candidates[j].CreatedAt)
 			}
@@ -870,16 +886,17 @@ func retentionFileKey(version RetentionVersion) string {
 	return "unknown:" + version.VersionID.String()
 }
 
-func policyFromNulls(maxVersions, retentionDays sql.NullInt64) RetentionPolicy {
+func policyFromNulls(maxVersions, retentionSeconds sql.NullInt64) RetentionPolicy {
 	policy := RetentionPolicy{}
 	if maxVersions.Valid {
 		value := maxVersions.Int64
 		policy.MaxVersions = &value
 	}
-	if retentionDays.Valid {
-		value := retentionDays.Int64
-		policy.RetentionDays = &value
+	value := defaultVersionRetentionSeconds
+	if retentionSeconds.Valid {
+		value = retentionSeconds.Int64
 	}
+	policy.VersionRetentionSeconds = &value
 	return policy
 }
 

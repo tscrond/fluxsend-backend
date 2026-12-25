@@ -101,6 +101,20 @@ func (mr *MockObjectStorageMockRecorder) CompleteMultipartUpload(ctx, bucket, ke
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteMultipartUpload", reflect.TypeOf((*MockObjectStorage)(nil).CompleteMultipartUpload), ctx, bucket, key, uploadID, parts)
 }
 
+// CopyObject mocks base method.
+func (m *MockObjectStorage) CopyObject(ctx context.Context, source, destination, bucket string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CopyObject", ctx, source, destination, bucket)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CopyObject indicates an expected call of CopyObject.
+func (mr *MockObjectStorageMockRecorder) CopyObject(ctx, source, destination, bucket any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CopyObject", reflect.TypeOf((*MockObjectStorage)(nil).CopyObject), ctx, source, destination, bucket)
+}
+
 // CreateBucketIfNotExists mocks base method.
 func (m *MockObjectStorage) CreateBucketIfNotExists(ctx context.Context, userId string) error {
 	m.ctrl.T.Helper()
@@ -128,20 +142,6 @@ func (m *MockObjectStorage) CreateMultipartUpload(ctx context.Context, bucket, u
 func (mr *MockObjectStorageMockRecorder) CreateMultipartUpload(ctx, bucket, uploadPath, contentType any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateMultipartUpload", reflect.TypeOf((*MockObjectStorage)(nil).CreateMultipartUpload), ctx, bucket, uploadPath, contentType)
-}
-
-// CopyObject mocks base method.
-func (m *MockObjectStorage) CopyObject(ctx context.Context, source, destination, bucket string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CopyObject", ctx, source, destination, bucket)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// CopyObject indicates an expected call of CopyObject.
-func (mr *MockObjectStorageMockRecorder) CopyObject(ctx, source, destination, bucket any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CopyObject", reflect.TypeOf((*MockObjectStorage)(nil).CopyObject), ctx, source, destination, bucket)
 }
 
 // DeleteBucket mocks base method.

@@ -19,7 +19,7 @@ SELECT
 	p.max_private_api_keys,
 	p.max_workspace_api_keys,
 	p.max_file_versions,
-	p.version_retention_days
+	p.version_retention_seconds
 FROM users u
 JOIN plans p ON u.plan_id = p.id
 WHERE u.id = $1;
