@@ -7053,9 +7053,12 @@ const docTemplate = `{
         "service.FileTreeEntry": {
             "type": "object",
             "properties": {
+<<<<<<< Updated upstream
                 "created_at": {
                     "type": "string"
                 },
+=======
+>>>>>>> Stashed changes
                 "current_version_number": {
                     "type": "integer"
                 },
