@@ -229,17 +229,19 @@ type Session struct {
 }
 
 type Share struct {
-	ID             int32          `json:"id"`
-	SharedBy       sql.NullString `json:"shared_by"`
-	SharedFor      sql.NullString `json:"shared_for"`
-	SharingToken   string         `json:"sharing_token"`
-	FileID         sql.NullInt32  `json:"file_id"`
-	CreatedAt      sql.NullTime   `json:"created_at"`
-	ExpiresAt      time.Time      `json:"expires_at"`
-	ReceivedSeenAt sql.NullTime   `json:"received_seen_at"`
-	SharedByUserID uuid.NullUUID  `json:"shared_by_user_id"`
-	PasswordHash   sql.NullString `json:"password_hash"`
-	FailedAttempts int32          `json:"failed_attempts"`
+	ID              int32          `json:"id"`
+	SharedBy        sql.NullString `json:"shared_by"`
+	SharedFor       sql.NullString `json:"shared_for"`
+	SharingToken    string         `json:"sharing_token"`
+	FileID          sql.NullInt32  `json:"file_id"`
+	CreatedAt       sql.NullTime   `json:"created_at"`
+	ExpiresAt       time.Time      `json:"expires_at"`
+	ReceivedSeenAt  sql.NullTime   `json:"received_seen_at"`
+	SharedByUserID  uuid.NullUUID  `json:"shared_by_user_id"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	FailedAttempts  int32          `json:"failed_attempts"`
+	IsVersionPinned bool           `json:"is_version_pinned"`
+	PinnedVersionID uuid.NullUUID  `json:"pinned_version_id"`
 }
 
 type User struct {

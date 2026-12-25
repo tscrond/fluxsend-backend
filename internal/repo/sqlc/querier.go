@@ -153,6 +153,10 @@ type Querier interface {
 	InsertFile(ctx context.Context, arg InsertFileParams) (File, error)
 	InsertFileVersion(ctx context.Context, arg InsertFileVersionParams) (FileVersion, error)
 	InsertFileVersionRetentionRelease(ctx context.Context, arg InsertFileVersionRetentionReleaseParams) error
+	InsertPinnedPublicShare(ctx context.Context, arg InsertPinnedPublicShareParams) (Share, error)
+	InsertPinnedPublicSharePasswordProtected(ctx context.Context, arg InsertPinnedPublicSharePasswordProtectedParams) (Share, error)
+	InsertPinnedShare(ctx context.Context, arg InsertPinnedShareParams) (Share, error)
+	InsertPinnedShareWithPassword(ctx context.Context, arg InsertPinnedShareWithPasswordParams) (Share, error)
 	InsertPublicShare(ctx context.Context, arg InsertPublicShareParams) (Share, error)
 	InsertPublicSharePasswordProtected(ctx context.Context, arg InsertPublicSharePasswordProtectedParams) (Share, error)
 	InsertShare(ctx context.Context, arg InsertShareParams) (Share, error)

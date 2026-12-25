@@ -591,7 +591,7 @@ func TestShareWith_HappyPath(t *testing.T) {
 
 	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
 	deps.shares.EXPECT().ShareWith(gomock.Any(), "sender@example.com", gomock.Any(),
-		"recipient@example.com", []string{"file.txt"}, "24h", "", false).
+		"recipient@example.com", []string{"file.txt"}, "24h", "", false, nil).
 		Return(nil, "", nil)
 
 	body, _ := json.Marshal(map[string]any{
@@ -610,6 +610,123 @@ func TestShareWith_HappyPath(t *testing.T) {
 	srv.shareWith(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestShareWith_PassesPinnedVersionToService(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+	userID := uuid.New()
+	planID := uuid.New()
+	versionID := uuid.New()
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
+	deps.shares.EXPECT().ShareWith(
+		gomock.Any(), "sender@example.com", userID, "recipient@example.com",
+		[]string{"file.txt"}, "24h", "", false, &versionID,
+	).Return(nil, "", nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"email": "recipient@example.com", "objects": []string{"file.txt"},
+		"duration": "24h", "send_email": false, "version_id": versionID.String(),
+	})
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/share", bytes.NewReader(body)),
+		"sender@example.com", userID.String(), defaultPlan(planID.String()),
+	)
+	w := httptest.NewRecorder()
+	srv.shareWith(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestShareWith_RejectsInvalidOrAmbiguousPin(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	userID := uuid.New()
+	cases := []struct {
+		name string
+		body map[string]any
+		code string
+	}{
+		{
+			name: "invalid uuid",
+			body: map[string]any{
+				"email": "recipient@example.com", "objects": []string{"file.txt"},
+				"duration": "24h", "version_id": "not-a-version",
+			},
+			code: "invalid_version_id",
+		},
+		{
+			name: "multiple files",
+			body: map[string]any{
+				"email": "recipient@example.com", "objects": []string{"one.txt", "two.txt"},
+				"duration": "24h", "version_id": uuid.NewString(),
+			},
+			code: "pinned_version_requires_single_file",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(tc.body)
+			req := injectAuth(
+				httptest.NewRequest(http.MethodPost, "/files/share", bytes.NewReader(body)),
+				"sender@example.com", userID.String(), defaultPlan(uuid.NewString()),
+			)
+			w := httptest.NewRecorder()
+			srv.shareWith(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), tc.code)
+		})
+	}
+}
+
+func TestQuickShare_PassesPinnedVersionToService(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, deps := newTestServer(ctrl)
+	userID := uuid.New()
+	versionID := uuid.New()
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("CheckShareQuotaIncoming").
+		WillReturnRows(sqlmock.NewRows([]string{"shares_exceeded"}).AddRow(false))
+	deps.repo.EXPECT().Queries().Return(sqlc.New(db))
+	deps.shares.EXPECT().QuickShare(
+		gomock.Any(), "sender@example.com", userID, "file.txt", "24h", "", &versionID,
+	).Return(&service.QuickShareResult{SharingToken: "token"}, nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"object": "file.txt", "duration": "24h", "version_id": versionID.String(),
+	})
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/quick_share", bytes.NewReader(body)),
+		"sender@example.com", userID.String(), defaultPlan(uuid.NewString()),
+	)
+	w := httptest.NewRecorder()
+	srv.quickShare(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestQuickShare_RejectsInvalidPinnedVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	srv, _ := newTestServer(ctrl)
+	req := injectAuth(
+		httptest.NewRequest(http.MethodPost, "/files/quick_share",
+			bytes.NewBufferString(`{"object":"file.txt","version_id":"not-a-version"}`)),
+		"sender@example.com", uuid.NewString(), defaultPlan(uuid.NewString()),
+	)
+	w := httptest.NewRecorder()
+	srv.quickShare(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "invalid_version_id")
 }
 
 func TestShareWith_BatchExceedsQuota(t *testing.T) {

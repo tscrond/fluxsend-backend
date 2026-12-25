@@ -788,6 +788,10 @@ definitions:
       password:
         example: share-secret
         type: string
+      version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
     required:
     - object
     type: object
@@ -825,6 +829,10 @@ definitions:
       send_email:
         example: true
         type: boolean
+      version_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        format: uuid
+        type: string
     required:
     - duration
     - email
@@ -1304,6 +1312,10 @@ definitions:
     properties:
       expires_at:
         type: string
+      pinned_version_id:
+        type: string
+      pinned_version_number:
+        type: integer
       sharing_link:
         type: string
       sharing_token:
@@ -1326,6 +1338,10 @@ definitions:
         type: string
       file:
         type: string
+      pinned_version_id:
+        type: string
+      pinned_version_number:
+        type: integer
       shared_by:
         type: string
       shared_for:
