@@ -181,6 +181,34 @@ func (q *Queries) CheckUploadQuotaIncoming(ctx context.Context, arg CheckUploadQ
 	return i, err
 }
 
+const checkWorkspaceShareQuotaIncoming = `-- name: CheckWorkspaceShareQuotaIncoming :one
+SELECT
+    (
+        (
+            SELECT COUNT(*)
+            FROM workspace_shares ws
+            JOIN workspaces w ON w.id = ws.workspace_id
+            WHERE w.owner_id = $1
+              AND ws.created_at >= NOW() - INTERVAL '1 day'
+        ) + $2::BIGINT
+    ) > p.max_shares_per_day AS shares_exceeded
+FROM users u
+JOIN plans p ON p.id = u.plan_id
+WHERE u.id = $1
+`
+
+type CheckWorkspaceShareQuotaIncomingParams struct {
+	OwnerID   uuid.UUID `json:"owner_id"`
+	Requested int64     `json:"requested"`
+}
+
+func (q *Queries) CheckWorkspaceShareQuotaIncoming(ctx context.Context, arg CheckWorkspaceShareQuotaIncomingParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, checkWorkspaceShareQuotaIncoming, arg.OwnerID, arg.Requested)
+	var shares_exceeded bool
+	err := row.Scan(&shares_exceeded)
+	return shares_exceeded, err
+}
+
 const deletePlan = `-- name: DeletePlan :exec
 DELETE FROM plans WHERE id = $1
 `

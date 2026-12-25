@@ -625,14 +625,18 @@ func (s *shareService) ResolvePersonalDownload(ctx context.Context, ownerID uuid
 
 // buildDownloadURL generates either a CloudFront signed URL or a storage presigned URL.
 func (s *shareService) buildDownloadURL(ctx context.Context, bucket, object, filename, mode string, expiresAt time.Time) (string, error) {
-	if s.cloudFrontSigner != nil {
-		return s.cloudFrontSigner.SignURL(bucket, object, expiresAt)
+	return buildShareDownloadURL(ctx, s.storage, s.cloudFrontSigner, bucket, object, filename, mode, expiresAt)
+}
+
+func buildShareDownloadURL(ctx context.Context, storage storagetypes.ObjectStorage, cloudFrontSigner *cdn.CloudFrontURLSigner, bucket, object, filename, mode string, expiresAt time.Time) (string, error) {
+	if cloudFrontSigner != nil {
+		return cloudFrontSigner.SignURL(bucket, object, expiresAt)
 	}
 	var contentDisposition string
 	if mode == "download" {
 		contentDisposition = buildContentDisposition(filename)
 	}
-	return s.storage.GenerateSignedURL(ctx, bucket, object, expiresAt, contentDisposition)
+	return storage.GenerateSignedURL(ctx, bucket, object, expiresAt, contentDisposition)
 }
 
 func (s *shareService) sendSharingNotification(sharedByEmail, emailTo, expiryDate string, files []mailtypes.FileInfo) error {

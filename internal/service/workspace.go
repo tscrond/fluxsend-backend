@@ -27,10 +27,12 @@ type WorkspaceResult struct {
 }
 
 type WorkspaceMemberResult struct {
-	UserID   uuid.UUID `json:"user_id"`
-	Role     string    `json:"role"`
-	JoinedAt string    `json:"joined_at"`
-	Email    string    `json:"email"`
+	UserID                  uuid.UUID `json:"user_id"`
+	Role                    string    `json:"role"`
+	JoinedAt                string    `json:"joined_at"`
+	Email                   string    `json:"email"`
+	CanShare                bool      `json:"can_share"`
+	SharePermissionOverride *bool     `json:"share_permission_override"`
 }
 
 type WorkspaceInviteResult struct {
@@ -69,6 +71,8 @@ type WorkspaceService interface {
 	GetUserWorkspaceRole(ctx context.Context, userId uuid.UUID, workspaceId uuid.UUID) (string, error)
 	RemoveWorkspaceMember(ctx context.Context, workspaceID uuid.UUID, userID uuid.UUID) error
 	UpdateMemberRole(ctx context.Context, workspaceID uuid.UUID, targetUserID uuid.UUID, newRole string) error
+	GetWorkspaceSharePermission(ctx context.Context, workspaceID uuid.UUID, userID uuid.UUID) (bool, error)
+	UpdateMemberSharePermission(ctx context.Context, callerID, workspaceID, targetUserID uuid.UUID, override *bool) error
 }
 
 type workspaceService struct {
@@ -232,14 +236,76 @@ func (w *workspaceService) GetWorkspaceMembers(ctx context.Context, workspaceID 
 
 	membersResult := make([]WorkspaceMemberResult, 0, len(members))
 	for _, member := range members {
+		canShare := member.Role == "owner"
+		if member.Role != "owner" {
+			canShare = member.Role == "admin" || member.Role == "editor"
+			if member.SharePermissionOverride.Valid {
+				canShare = member.SharePermissionOverride.Bool
+			}
+		}
+		var override *bool
+		if member.Role != "owner" && member.SharePermissionOverride.Valid {
+			value := member.SharePermissionOverride.Bool
+			override = &value
+		}
 		membersResult = append(membersResult, WorkspaceMemberResult{
-			UserID:   member.ID,
-			Email:    member.UserEmail,
-			Role:     member.Role,
-			JoinedAt: member.JoinedAt.Format(time.RFC3339),
+			UserID:                  member.ID,
+			Email:                   member.UserEmail,
+			Role:                    member.Role,
+			JoinedAt:                member.JoinedAt.Format(time.RFC3339),
+			CanShare:                canShare,
+			SharePermissionOverride: override,
 		})
 	}
 	return membersResult, nil
+}
+
+func (w *workspaceService) GetWorkspaceSharePermission(ctx context.Context, workspaceID uuid.UUID, userID uuid.UUID) (bool, error) {
+	return w.queries.GetWorkspaceSharePermission(ctx, sqlc.GetWorkspaceSharePermissionParams{
+		WorkspaceID: workspaceID,
+		UserID:      userID,
+	})
+}
+
+func (w *workspaceService) UpdateMemberSharePermission(ctx context.Context, callerID, workspaceID, targetUserID uuid.UUID, override *bool) error {
+	callerRole, err := w.queries.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+		WorkspaceID: workspaceID,
+		UserID:      callerID,
+	})
+	if err != nil || (callerRole != "owner" && callerRole != "admin") {
+		return ErrWsForbidden
+	}
+	targetRole, err := w.queries.GetUserWorkspaceRole(ctx, sqlc.GetUserWorkspaceRoleParams{
+		WorkspaceID: workspaceID,
+		UserID:      targetUserID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
+		return err
+	}
+	if targetRole == "owner" {
+		return ErrWorkspaceOwnerImmutable
+	}
+
+	value := sql.NullBool{}
+	if override != nil {
+		value = sql.NullBool{Bool: *override, Valid: true}
+	}
+	updated, err := w.queries.UpdateWorkspaceMemberSharePermission(ctx, sqlc.UpdateWorkspaceMemberSharePermissionParams{
+		WorkspaceID:             workspaceID,
+		UserID:                  targetUserID,
+		SharePermissionOverride: value,
+		CallerID:                callerID,
+	})
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		return ErrWsForbidden
+	}
+	return nil
 }
 
 func (w *workspaceService) GetWorkspaceInvites(ctx context.Context, workspaceID uuid.UUID) ([]WorkspaceInviteResult, error) {
@@ -349,6 +415,15 @@ func (w *workspaceService) UpdateMemberRole(ctx context.Context, workspaceID uui
 		if ownerCount <= 1 {
 			logger.FromContext(ctx).Warnw("rejected demotion of last workspace owner", "target_user_id", targetUserID, "workspace_id", workspaceID)
 			return ErrLastWorkspaceOwner
+		}
+	}
+
+	if newRole == "owner" {
+		if err := txq.ClearWorkspaceMemberSharePermissionForOwnerPromotion(ctx, sqlc.ClearWorkspaceMemberSharePermissionForOwnerPromotionParams{
+			WorkspaceID: workspaceID,
+			UserID:      targetUserID,
+		}); err != nil {
+			return err
 		}
 	}
 

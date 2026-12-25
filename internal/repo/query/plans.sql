@@ -136,6 +136,21 @@ FROM users u
 JOIN plans p ON p.id = u.plan_id
 WHERE u.id = $1;
 
+-- name: CheckWorkspaceShareQuotaIncoming :one
+SELECT
+    (
+        (
+            SELECT COUNT(*)
+            FROM workspace_shares ws
+            JOIN workspaces w ON w.id = ws.workspace_id
+            WHERE w.owner_id = $1
+              AND ws.created_at >= NOW() - INTERVAL '1 day'
+        ) + sqlc.arg(requested)::BIGINT
+    ) > p.max_shares_per_day AS shares_exceeded
+FROM users u
+JOIN plans p ON p.id = u.plan_id
+WHERE u.id = $1;
+
 -- name: GetUserStats :one
 WITH file_usage AS (
     SELECT

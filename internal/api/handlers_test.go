@@ -37,6 +37,7 @@ type testDeps struct {
 	workspaces *apimocks.MockWorkspaceService
 	users      *apimocks.MockUserService
 	wsFiles    *apimocks.MockWorkspaceFileService
+	wsShares   *apimocks.MockWorkspaceShareService
 	apiKeys    *apimocks.MockAPIKeyService
 	repo       *mocks.MockRepository
 	stor       *mocks.MockObjectStorage
@@ -49,6 +50,7 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		wsShares:   apimocks.NewMockWorkspaceShareService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -56,15 +58,16 @@ func newTestServer(ctrl *gomock.Controller) (*APIServer, *testDeps) {
 
 	srv := NewAPIServer(config.BackendConfig{}, APIServerDependencies{
 		CoreHandlersDependencies: CoreHandlersDependencies{
-			Log:            zap.NewNop().Sugar(),
-			BucketHandler:  deps.stor,
-			Repository:     deps.repo,
-			Files:          deps.files,
-			Shares:         deps.shares,
-			Users:          deps.users,
-			Workspaces:     deps.workspaces,
-			WorkspaceFiles: deps.wsFiles,
-			ApiKeys:        deps.apiKeys,
+			Log:             zap.NewNop().Sugar(),
+			BucketHandler:   deps.stor,
+			Repository:      deps.repo,
+			Files:           deps.files,
+			Shares:          deps.shares,
+			Users:           deps.users,
+			Workspaces:      deps.workspaces,
+			WorkspaceFiles:  deps.wsFiles,
+			WorkspaceShares: deps.wsShares,
+			ApiKeys:         deps.apiKeys,
 		},
 	})
 	return srv, deps
@@ -77,6 +80,7 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 		workspaces: apimocks.NewMockWorkspaceService(ctrl),
 		users:      apimocks.NewMockUserService(ctrl),
 		wsFiles:    apimocks.NewMockWorkspaceFileService(ctrl),
+		wsShares:   apimocks.NewMockWorkspaceShareService(ctrl),
 		apiKeys:    apimocks.NewMockAPIKeyService(ctrl),
 		repo:       mocks.NewMockRepository(ctrl),
 		stor:       mocks.NewMockObjectStorage(ctrl),
@@ -84,15 +88,16 @@ func newTestCLIServer(ctrl *gomock.Controller, routePrefix string) (*CLIServer, 
 
 	srv := NewCLIServer(config.BackendConfig{}, routePrefix, CLIServerDependencies{
 		CoreHandlersDependencies: CoreHandlersDependencies{
-			Log:            zap.NewNop().Sugar(),
-			BucketHandler:  deps.stor,
-			Repository:     deps.repo,
-			Files:          deps.files,
-			Shares:         deps.shares,
-			Users:          deps.users,
-			Workspaces:     deps.workspaces,
-			WorkspaceFiles: deps.wsFiles,
-			ApiKeys:        deps.apiKeys,
+			Log:             zap.NewNop().Sugar(),
+			BucketHandler:   deps.stor,
+			Repository:      deps.repo,
+			Files:           deps.files,
+			Shares:          deps.shares,
+			Users:           deps.users,
+			Workspaces:      deps.workspaces,
+			WorkspaceFiles:  deps.wsFiles,
+			WorkspaceShares: deps.wsShares,
+			ApiKeys:         deps.apiKeys,
 		},
 	})
 	return srv, deps

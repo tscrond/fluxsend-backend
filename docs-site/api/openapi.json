@@ -511,6 +511,21 @@
         },
         "type": "object"
       },
+      "api.APIResponse-api_WorkspaceMemberSharePermissionResult": {
+        "properties": {
+          "msg": {
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/api.WorkspaceMemberSharePermissionResult"
+          },
+          "status": {
+            "example": 200,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "api.APIResponse-api_WorkspaceQuotaResponseData": {
         "properties": {
           "msg": {
@@ -606,6 +621,24 @@
           "response": {
             "items": {
               "$ref": "#/components/schemas/service.WorkspaceResult"
+            },
+            "type": "array"
+          },
+          "status": {
+            "example": 200,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "api.APIResponse-array_service_WorkspaceShareResult": {
+        "properties": {
+          "msg": {
+            "type": "string"
+          },
+          "response": {
+            "items": {
+              "$ref": "#/components/schemas/service.WorkspaceShareResult"
             },
             "type": "array"
           },
@@ -773,6 +806,36 @@
           },
           "response": {
             "$ref": "#/components/schemas/service.WorkspaceRetentionResult"
+          },
+          "status": {
+            "example": 200,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "api.APIResponse-service_WorkspaceShareInfo": {
+        "properties": {
+          "msg": {
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/service.WorkspaceShareInfo"
+          },
+          "status": {
+            "example": 200,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "api.APIResponse-service_WorkspaceShareResult": {
+        "properties": {
+          "msg": {
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/service.WorkspaceShareResult"
           },
           "status": {
             "example": 200,
@@ -1468,7 +1531,10 @@
                 "workspaces:invites:manage",
                 "workspaces:files:read",
                 "workspaces:files:write",
-                "workspaces:files:delete"
+                "workspaces:files:delete",
+                "workspaces:shares:read",
+                "workspaces:shares:write",
+                "workspaces:shares:delete"
               ],
               "type": "string"
             },
@@ -1674,6 +1740,47 @@
         },
         "type": "object"
       },
+      "api.WorkspaceMemberSharePermissionRequest": {
+        "properties": {
+          "share_permission_override": {
+            "example": false,
+            "nullable": true,
+            "type": "boolean"
+          },
+          "user_id": {
+            "example": "0f8fad5b-d9cb-469f-a165-70867728950e",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace_id": {
+            "example": "550e8400-e29b-41d4-a716-446655440000",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "api.WorkspaceMemberSharePermissionResult": {
+        "properties": {
+          "can_share": {
+            "type": "boolean"
+          },
+          "share_permission_override": {
+            "type": "boolean"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "api.WorkspaceQuotaResponseData": {
         "properties": {
           "api_key_count": {
@@ -1761,6 +1868,32 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "api.WorkspaceShareCreateRequest": {
+        "properties": {
+          "duration": {
+            "example": "24h",
+            "type": "string"
+          },
+          "email": {
+            "example": "colleague@example.com",
+            "format": "email",
+            "type": "string"
+          },
+          "password": {
+            "example": "share-secret",
+            "type": "string"
+          },
+          "version_id": {
+            "example": "550e8400-e29b-41d4-a716-446655440000",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration"
+        ],
         "type": "object"
       },
       "mappings.BucketData": {
@@ -2397,6 +2530,9 @@
       },
       "service.WorkspaceMemberResult": {
         "properties": {
+          "can_share": {
+            "type": "boolean"
+          },
           "email": {
             "type": "string"
           },
@@ -2405,6 +2541,9 @@
           },
           "role": {
             "type": "string"
+          },
+          "share_permission_override": {
+            "type": "boolean"
           },
           "user_id": {
             "type": "string"
@@ -2480,6 +2619,85 @@
             "type": "boolean"
           },
           "version_retention_seconds_source": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "service.WorkspaceShareInfo": {
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "password_protected": {
+            "type": "boolean"
+          },
+          "pinned_version_number": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "service.WorkspaceShareResult": {
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_by_email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "password_protected": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pinned_version_id": {
+            "type": "string"
+          },
+          "pinned_version_number": {
+            "type": "integer"
+          },
+          "received": {
+            "type": "boolean"
+          },
+          "recipient_email": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "type": "string"
+          },
+          "sharing_link": {
+            "type": "string"
+          },
+          "sharing_token": {
+            "type": "string"
+          },
+          "target": {
             "type": "string"
           },
           "workspace_id": {
@@ -5485,6 +5703,448 @@
         ]
       }
     },
+    "/api/workspace-d/private/{token}": {
+      "get": {
+        "description": "Resolves a targeted workspace share for its authenticated recipient and redirects or proxies the selected version.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline or download",
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the signed URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Download targeted workspace share",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspace-d/{token}": {
+      "get": {
+        "description": "Resolves a public workspace share and redirects or proxies the selected version.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline or download",
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the signed URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Download public workspace share",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspace-shares/info/{token}": {
+      "get": {
+        "description": "Returns metadata for a public workspace share. Targeted shares are never visible through this route.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_WorkspaceShareInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Get public workspace share info",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspace-shares/resolve/{token}": {
+      "post": {
+        "description": "Resolves a public workspace share token, checking expiry, password, and failed-attempt state.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline or download",
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/api.SharePasswordRequest"
+              }
+            }
+          },
+          "description": "Optional password payload",
+          "x-originalParamName": "request"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-api_ShareResolveResponseData"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Resolve public workspace share",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspace-shares/targeted/info/{token}": {
+      "get": {
+        "description": "Returns metadata only when the authenticated user is the share recipient.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_WorkspaceShareInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Get targeted workspace share info",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspace-shares/targeted/resolve/{token}": {
+      "post": {
+        "description": "Resolves a targeted workspace share only for the authenticated recipient.",
+        "parameters": [
+          {
+            "description": "Workspace share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline or download",
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/api.SharePasswordRequest"
+              }
+            }
+          },
+          "description": "Optional password payload",
+          "x-originalParamName": "request"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-api_ShareResolveResponseData"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Resolve targeted workspace share",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
     "/api/workspaces/create": {
       "post": {
         "description": "Creates a new workspace using the authenticated user's account.",
@@ -6234,6 +6894,79 @@
           }
         },
         "summary": "Change member role",
+        "tags": [
+          "Workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/members/share-permission": {
+      "patch": {
+        "description": "Sets an explicit share capability override for a non-owner, or clears it by sending null. The owner is always allowed and cannot be overridden.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/api.WorkspaceMemberSharePermissionRequest"
+              }
+            }
+          },
+          "description": "Member share permission change request",
+          "required": true,
+          "x-originalParamName": "request"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-api_WorkspaceMemberSharePermissionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Change member share permission",
         "tags": [
           "Workspaces"
         ]
@@ -7545,6 +8278,109 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/files/{file_id}/shares": {
+      "post": {
+        "description": "Creates a current-version or pinned workspace file share and charges it to the workspace owner's daily share quota.",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace file ID",
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/api.WorkspaceShareCreateRequest"
+              }
+            }
+          },
+          "description": "Workspace share request",
+          "required": true,
+          "x-originalParamName": "request"
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_WorkspaceShareResult"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create workspace share",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/files/{file_id}/version-operations": {
       "get": {
         "description": "Returns newest-first version operation history with an opaque pagination cursor.",
@@ -8432,6 +9268,129 @@
         "summary": "Update workspace version retention",
         "tags": [
           "Workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/shares": {
+      "get": {
+        "description": "Lists active shares for a workspace when the caller has create/revoke share capability.",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-array_service_WorkspaceShareResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "List workspace shares",
+        "tags": [
+          "Workspace Sharing"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/shares/{share_id}/revoke": {
+      "post": {
+        "description": "Revokes a workspace share when the caller has create/revoke share capability in that workspace.",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace share ID",
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.APIResponse-service_WorkspaceShareResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Revoke workspace share",
+        "tags": [
+          "Workspace Sharing"
         ]
       }
     }

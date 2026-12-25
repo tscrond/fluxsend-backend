@@ -99,11 +99,26 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | DELETE | /api/workspaces/{workspace_id}/files/{file_id}/versions/{version_id} | Delete workspace file version | Permanently deletes a non-current workspace file version. This action is irreversible. |
 | POST | /api/workspaces/{workspace_id}/files/uploads/{upload_id}/parts/{part_id} | Upload workspace file multipart part | Uploads one raw chunk for a workspace multipart upload. Chunks may be uploaded concurrently and must use part numbers starting at 1. POST is the canonical method; PUT is also accepted. |
 
+## Workspace Sharing
+
+| Method | Path | Summary | Description |
+| --- | --- | --- | --- |
+| GET | /api/workspaces/{workspace_id}/shares | List workspace shares | Lists active shares for a workspace when the caller has create/revoke share capability. |
+| POST | /api/workspace-shares/targeted/resolve/{token} | Resolve targeted workspace share | Resolves a targeted workspace share only for the authenticated recipient. |
+| GET | /api/workspace-shares/targeted/info/{token} | Get targeted workspace share info | Returns metadata only when the authenticated user is the share recipient. |
+| POST | /api/workspace-shares/resolve/{token} | Resolve public workspace share | Resolves a public workspace share token, checking expiry, password, and failed-attempt state. |
+| GET | /api/workspace-shares/info/{token} | Get public workspace share info | Returns metadata for a public workspace share. Targeted shares are never visible through this route. |
+| GET | /api/workspace-d/{token} | Download public workspace share | Resolves a public workspace share and redirects or proxies the selected version. |
+| GET | /api/workspace-d/private/{token} | Download targeted workspace share | Resolves a targeted workspace share for its authenticated recipient and redirects or proxies the selected version. |
+| POST | /api/workspaces/{workspace_id}/shares/{share_id}/revoke | Revoke workspace share | Revokes a workspace share when the caller has create/revoke share capability in that workspace. |
+| POST | /api/workspaces/{workspace_id}/files/{file_id}/shares | Create workspace share | Creates a current-version or pinned workspace file share and charges it to the workspace owner's daily share quota. |
+
 ## Workspaces
 
 | Method | Path | Summary | Description |
 | --- | --- | --- | --- |
 | PATCH | /api/workspaces/rename | Rename workspace | Updates the name and optionally the slug of a workspace owned by the current user. |
+| PATCH | /api/workspaces/members/share-permission | Change member share permission | Sets an explicit share capability override for a non-owner, or clears it by sending null. The owner is always allowed and cannot be overridden. |
 | PATCH | /api/workspaces/members/role | Change member role | Updates the role of a workspace member when the caller has permission to manage members. |
 | DELETE | /api/workspaces/members/remove | Remove workspace member | Removes a member from a workspace when the caller has permission. |
 | GET | /api/workspaces/members | List workspace members | Returns the members of a workspace when the caller has access to it. |
