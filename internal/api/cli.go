@@ -113,6 +113,10 @@ func (s *CLIServer) registerCLIFileRoutes(r chi.Router) {
 	r.Get("/folders", applyRouteMiddleware(s.getFolders, privateRead).ServeHTTP)
 	r.Delete("/folders", applyRouteMiddleware(s.deleteFolder, privateDelete).ServeHTTP)
 	r.Handle("/folders/move", applyRouteMiddleware(s.moveFolder, privateWrite))
+	r.Method(http.MethodPost, "/send-me-links", applyRouteMiddleware(s.createPersonalSendMeLink, privateShare))
+	r.Method(http.MethodGet, "/send-me-links", applyRouteMiddleware(s.listPersonalSendMeLinks, privateRead))
+	r.Method(http.MethodPost, "/send-me-links/{link_id}/revoke", applyRouteMiddleware(s.revokePersonalSendMeLink, privateShare))
+	r.Method(http.MethodGet, "/send-me-links/{link_id}/uploads", applyRouteMiddleware(s.listPersonalSendMeLinkUploads, privateRead))
 }
 
 func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
@@ -168,6 +172,10 @@ func (s *CLIServer) registerCLIWorkspaceRoutes(r chi.Router) {
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/shares", applyRouteMiddleware(s.createWorkspaceShare, workspaceSharesWrite))
 	r.Handle("/workspaces/{workspace_id}/shares", applyRouteMiddleware(s.listWorkspaceShares, workspaceSharesRead))
 	r.Handle("/workspaces/{workspace_id}/shares/{share_id}/revoke", applyRouteMiddleware(s.revokeWorkspaceShare, workspaceSharesDelete))
+	r.Method(http.MethodPost, "/workspaces/{workspace_id}/send-me-links", applyRouteMiddleware(s.createSendMeLink, workspaceSharesWrite))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/send-me-links", applyRouteMiddleware(s.listSendMeLinks, workspaceSharesRead))
+	r.Method(http.MethodPost, "/workspaces/{workspace_id}/send-me-links/{link_id}/revoke", applyRouteMiddleware(s.revokeSendMeLink, workspaceSharesDelete))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/send-me-links/{link_id}/uploads", applyRouteMiddleware(s.listSendMeLinkUploads, workspaceSharesRead))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, workspaceRead))
 	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, workspaceRead))
 	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, workspaceWrite))
@@ -185,6 +193,11 @@ func (s *CLIServer) registerCLISharingRoutes(r chi.Router) {
 	r.Handle("/workspace-d/{token}", applyRouteMiddleware(s.downloadThroughProxyWorkspace, nil))
 	r.Handle("/workspace-shares/info/{token}", applyRouteMiddleware(s.publicWorkspaceShareInfo, nil))
 	r.Handle("/workspace-shares/resolve/{token}", applyRouteMiddleware(s.resolvePublicWorkspaceShare, nil))
+	r.Method(http.MethodGet, "/send-me/info/{token}", applyRouteMiddleware(s.publicSendMeInfo, nil))
+	r.Method(http.MethodPost, "/send-me/{token}/uploads", applyRouteMiddleware(s.publicSendMeUploadInit, nil))
+	r.Handle("/send-me/{token}/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.publicSendMeUploadPart, nil))
+	r.Method(http.MethodPost, "/send-me/{token}/uploads/{upload_id}/complete", applyRouteMiddleware(s.publicSendMeCompleteUpload, nil))
+	r.Method(http.MethodDelete, "/send-me/{token}/uploads/{upload_id}", applyRouteMiddleware(s.publicSendMeAbortUpload, nil))
 }
 
 func (s *CLIServer) registerCLIUserRoutes(r chi.Router) {

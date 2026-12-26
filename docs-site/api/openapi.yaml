@@ -360,6 +360,30 @@ components:
                     example: 200
                     type: integer
             type: object
+        api.APIResponse-array_service_SendMeLinkResult:
+            properties:
+                msg:
+                    type: string
+                response:
+                    items:
+                        $ref: '#/components/schemas/service.SendMeLinkResult'
+                    type: array
+                status:
+                    example: 200
+                    type: integer
+            type: object
+        api.APIResponse-array_service_SendMeLinkUploadResult:
+            properties:
+                msg:
+                    type: string
+                response:
+                    items:
+                        $ref: '#/components/schemas/service.SendMeLinkUploadResult'
+                    type: array
+                status:
+                    example: 200
+                    type: integer
+            type: object
         api.APIResponse-array_service_UserInviteResult:
             properties:
                 msg:
@@ -478,6 +502,26 @@ components:
                     type: string
                 response:
                     $ref: '#/components/schemas/service.QuickShareResult'
+                status:
+                    example: 200
+                    type: integer
+            type: object
+        api.APIResponse-service_SendMeLinkResult:
+            properties:
+                msg:
+                    type: string
+                response:
+                    $ref: '#/components/schemas/service.SendMeLinkResult'
+                status:
+                    example: 200
+                    type: integer
+            type: object
+        api.APIResponse-service_SendMePublicInfo:
+            properties:
+                msg:
+                    type: string
+                response:
+                    $ref: '#/components/schemas/service.SendMePublicInfo'
                 status:
                     example: 200
                     type: integer
@@ -868,6 +912,16 @@ components:
             properties:
                 expected_current_version_id:
                     example: 550e8400-e29b-41d4-a716-446655440000
+                    type: string
+            type: object
+        api.SendMeLinkCreateRequest:
+            properties:
+                destination_folder:
+                    example: /Inbox
+                    maxLength: 1024
+                    type: string
+                duration:
+                    example: 24h
                     type: string
             type: object
         api.SharePasswordRequest:
@@ -1468,6 +1522,75 @@ components:
                 sharing_link:
                     type: string
                 sharing_token:
+                    type: string
+            type: object
+        service.SendMeLinkResult:
+            properties:
+                created_at:
+                    type: string
+                created_by:
+                    type: string
+                created_by_email:
+                    type: string
+                destination_folder:
+                    type: string
+                expires_at:
+                    nullable: true
+                    type: string
+                id:
+                    type: string
+                last_uploaded_at:
+                    nullable: true
+                    type: string
+                revoked_at:
+                    nullable: true
+                    type: string
+                scope:
+                    type: string
+                sharing_link:
+                    type: string
+                sharing_token:
+                    type: string
+                status:
+                    type: string
+                upload_count:
+                    type: integer
+                workspace_id:
+                    type: string
+            type: object
+        service.SendMeLinkUploadResult:
+            properties:
+                file_name:
+                    type: string
+                file_version_id:
+                    type: string
+                id:
+                    type: string
+                link_id:
+                    type: string
+                personal_file_id:
+                    type: integer
+                size:
+                    type: integer
+                uploaded_at:
+                    type: string
+                workspace_file_id:
+                    type: string
+            type: object
+        service.SendMePublicInfo:
+            properties:
+                destination_folder:
+                    type: string
+                expires_at:
+                    nullable: true
+                    type: string
+                max_file_size_bytes:
+                    type: integer
+                scope:
+                    type: string
+                status:
+                    type: string
+                workspace_name:
                     type: string
             type: object
         service.ShareInfo:
@@ -3424,6 +3547,423 @@ paths:
             summary: Move folder
             tags:
                 - Files
+    /api/send-me-links:
+        get:
+            description: Lists active, expired, and revoked personal send-me links owned by the authenticated user.
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List personal send-me links
+            tags:
+                - Send-Me Links
+        post:
+            description: Creates a shareable upload-only link into the authenticated user's personal storage destination folder.
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SendMeLinkCreateRequest'
+                description: Send-me link creation request
+                required: true
+                x-originalParamName: request
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: Created
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Create personal send-me link
+            tags:
+                - Send-Me Links
+    /api/send-me-links/{link_id}/revoke:
+        post:
+            description: Revokes an active personal send-me link owned by the authenticated user.
+            parameters:
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Revoke personal send-me link
+            tags:
+                - Send-Me Links
+    /api/send-me-links/{link_id}/uploads:
+        get:
+            description: Returns completed uploads for a caller-owned personal send-me link, newest first.
+            parameters:
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkUploadResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List personal send-me link uploads
+            tags:
+                - Send-Me Links
+    /api/send-me/{token}/uploads:
+        post:
+            description: Creates a resumable multipart upload through an active send-me link. The link destination folder is always used.
+            parameters:
+                - description: Send-me link token
+                  in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.CreateUploadRequest'
+                description: Multipart upload initialization request
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-api_MultipartUploadInitResponseData'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "410":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Gone
+                "413":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Request Entity Too Large
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Too Many Requests
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Initialize send-me upload
+            tags:
+                - Send-Me Links
+    /api/send-me/{token}/uploads/{upload_id}:
+        delete:
+            description: Aborts an incomplete send-me multipart upload and releases its uploaded parts.
+            parameters:
+                - description: Send-me link token
+                  in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+                - description: Multipart upload ID
+                  in: path
+                  name: upload_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-api_MultipartUploadAbortResponseData'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "410":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Gone
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+                "501":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Implemented
+            summary: Abort send-me upload
+            tags:
+                - Send-Me Links
+    /api/send-me/{token}/uploads/{upload_id}/complete:
+        post:
+            description: Finalizes a send-me multipart upload, publishes a file version in the link destination folder (workspace or personal storage), and records upload history.
+            parameters:
+                - description: Send-me link token
+                  in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+                - description: Multipart upload ID
+                  in: path
+                  name: upload_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-api_MultipartUploadCompleteResponseData'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Conflict
+                "410":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Gone
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Too Many Requests
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+                "501":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Implemented
+            summary: Complete send-me upload
+            tags:
+                - Send-Me Links
+    /api/send-me/{token}/uploads/{upload_id}/parts/{part_id}:
+        post:
+            description: Uploads one raw chunk for a send-me multipart upload. POST is the canonical method; PUT is also accepted.
+            parameters:
+                - description: Send-me link token
+                  in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+                - description: Multipart upload ID
+                  in: path
+                  name: upload_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Part number starting at 1
+                  in: path
+                  name: part_id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/octet-stream:
+                        schema:
+                            type: string
+                description: Raw chunk bytes
+                required: true
+                x-originalParamName: part
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-api_MultipartUploadPartResponseData'
+                    description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "410":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Gone
+            summary: Upload send-me multipart part
+            tags:
+                - Send-Me Links
+    /api/send-me/info/{token}:
+        get:
+            description: Returns upload-link status, scope, and destination metadata without authentication. Never exposes files or members.
+            parameters:
+                - description: Send-me link token
+                  in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMePublicInfo'
+                    description: OK
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Get public send-me link info
+            tags:
+                - Send-Me Links
     /api/share/info/{token}:
         get:
             description: Returns public metadata for a share token without requiring authentication.
@@ -5344,6 +5884,195 @@ paths:
             summary: Update workspace version retention
             tags:
                 - Workspaces
+    /api/workspaces/{workspace_id}/send-me-links:
+        get:
+            description: Lists active, expired, and revoked send-me links in a workspace. Requires workspace share capability.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List send-me links
+            tags:
+                - Send-Me Links
+        post:
+            description: Creates a shareable upload-only link for a workspace destination folder. Requires workspace share capability.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SendMeLinkCreateRequest'
+                description: Send-me link creation request
+                required: true
+                x-originalParamName: request
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: Created
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Create send-me link
+            tags:
+                - Send-Me Links
+    /api/workspaces/{workspace_id}/send-me-links/{link_id}/revoke:
+        post:
+            description: Revokes an active send-me link in a workspace. Requires workspace share capability.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-service_SendMeLinkResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: Revoke send-me link
+            tags:
+                - Send-Me Links
+    /api/workspaces/{workspace_id}/send-me-links/{link_id}/uploads:
+        get:
+            description: Returns completed uploads for a send-me link, newest first. Requires workspace share capability.
+            parameters:
+                - description: Workspace ID
+                  in: path
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Send-me link ID
+                  in: path
+                  name: link_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.APIResponse-array_service_SendMeLinkUploadResult'
+                    description: OK
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Unauthorized
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Forbidden
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Internal Server Error
+            summary: List send-me link uploads
+            tags:
+                - Send-Me Links
     /api/workspaces/{workspace_id}/shares:
         get:
             description: Lists active shares for a workspace when the caller has create/revoke share capability.

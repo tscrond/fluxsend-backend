@@ -39,6 +39,7 @@ type CoreHandlers struct {
 	workspaces       service.WorkspaceService
 	workspaceFiles   service.WorkspaceFileService
 	workspaceShares  service.WorkspaceShareService
+	sendMe           service.SendMeService
 	retention        service.WorkspaceRetentionService
 	fileRetention    service.FileRetentionService
 	apiKeys          service.APIKeyService
@@ -69,6 +70,7 @@ type CoreHandlersDependencies struct {
 	Workspaces         service.WorkspaceService
 	WorkspaceFiles     service.WorkspaceFileService
 	WorkspaceShares    service.WorkspaceShareService
+	SendMe             service.SendMeService
 	WorkspaceRetention service.WorkspaceRetentionService
 	FileRetention      service.FileRetentionService
 	ApiKeys            service.APIKeyService
@@ -104,6 +106,7 @@ func NewCoreHandlers(backendConfig config.BackendConfig, deps CoreHandlersDepend
 		workspaces:       deps.Workspaces,
 		workspaceFiles:   deps.WorkspaceFiles,
 		workspaceShares:  deps.WorkspaceShares,
+		sendMe:           deps.SendMe,
 		retention:        deps.WorkspaceRetention,
 		fileRetention:    deps.FileRetention,
 		apiKeys:          deps.ApiKeys,
@@ -193,6 +196,14 @@ func (s *CoreHandlers) registerWorkspaceRoutes(r chi.Router, protected routeMidd
 	r.Handle("/workspaces/{workspace_id}/files/{file_id}/shares", applyRouteMiddleware(s.createWorkspaceShare, protected))
 	r.Handle("/workspaces/{workspace_id}/shares", applyRouteMiddleware(s.listWorkspaceShares, protected))
 	r.Handle("/workspaces/{workspace_id}/shares/{share_id}/revoke", applyRouteMiddleware(s.revokeWorkspaceShare, protected))
+	r.Method(http.MethodPost, "/workspaces/{workspace_id}/send-me-links", applyRouteMiddleware(s.createSendMeLink, protected))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/send-me-links", applyRouteMiddleware(s.listSendMeLinks, protected))
+	r.Method(http.MethodPost, "/workspaces/{workspace_id}/send-me-links/{link_id}/revoke", applyRouteMiddleware(s.revokeSendMeLink, protected))
+	r.Method(http.MethodGet, "/workspaces/{workspace_id}/send-me-links/{link_id}/uploads", applyRouteMiddleware(s.listSendMeLinkUploads, protected))
+	r.Method(http.MethodPost, "/send-me-links", applyRouteMiddleware(s.createPersonalSendMeLink, protected))
+	r.Method(http.MethodGet, "/send-me-links", applyRouteMiddleware(s.listPersonalSendMeLinks, protected))
+	r.Method(http.MethodPost, "/send-me-links/{link_id}/revoke", applyRouteMiddleware(s.revokePersonalSendMeLink, protected))
+	r.Method(http.MethodGet, "/send-me-links/{link_id}/uploads", applyRouteMiddleware(s.listPersonalSendMeLinkUploads, protected))
 	r.Handle("/workspaces/{workspace_id}/quota", applyRouteMiddleware(s.getWorkspaceQuota, protected))
 	r.Method(http.MethodGet, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.getWorkspaceRetention, protected))
 	r.Method(http.MethodPatch, "/workspaces/{workspace_id}/retention", applyRouteMiddleware(s.updateWorkspaceRetention, protected))
@@ -210,6 +221,11 @@ func (s *CoreHandlers) registerSharingRoutes(r chi.Router, protected routeMiddle
 	r.Handle("/workspace-shares/resolve/{token}", applyRouteMiddleware(s.resolvePublicWorkspaceShare, nil))
 	r.Handle("/workspace-shares/targeted/info/{token}", applyRouteMiddleware(s.targetedWorkspaceShareInfo, protected))
 	r.Handle("/workspace-shares/targeted/resolve/{token}", applyRouteMiddleware(s.resolveTargetedWorkspaceShare, protected))
+	r.Method(http.MethodGet, "/send-me/info/{token}", applyRouteMiddleware(s.publicSendMeInfo, nil))
+	r.Method(http.MethodPost, "/send-me/{token}/uploads", applyRouteMiddleware(s.publicSendMeUploadInit, nil))
+	r.Handle("/send-me/{token}/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.publicSendMeUploadPart, nil))
+	r.Method(http.MethodPost, "/send-me/{token}/uploads/{upload_id}/complete", applyRouteMiddleware(s.publicSendMeCompleteUpload, nil))
+	r.Method(http.MethodDelete, "/send-me/{token}/uploads/{upload_id}", applyRouteMiddleware(s.publicSendMeAbortUpload, nil))
 }
 
 func (s *CoreHandlers) registerUserRoutes(r chi.Router, protected routeMiddleware) {

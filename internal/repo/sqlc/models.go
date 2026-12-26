@@ -222,6 +222,36 @@ type PlanFeature struct {
 	Feature string    `json:"feature"`
 }
 
+type SendMeLink struct {
+	ID                uuid.UUID     `json:"id"`
+	WorkspaceID       uuid.NullUUID `json:"workspace_id"`
+	CreatedBy         uuid.UUID     `json:"created_by"`
+	DestinationFolder string        `json:"destination_folder"`
+	SharingToken      string        `json:"sharing_token"`
+	ExpiresAt         sql.NullTime  `json:"expires_at"`
+	RevokedAt         sql.NullTime  `json:"revoked_at"`
+	RevokedBy         uuid.NullUUID `json:"revoked_by"`
+	CreatedAt         time.Time     `json:"created_at"`
+}
+
+type SendMeLinkUpload struct {
+	ID              uuid.UUID     `json:"id"`
+	LinkID          uuid.UUID     `json:"link_id"`
+	WorkspaceFileID uuid.NullUUID `json:"workspace_file_id"`
+	FileUploadID    uuid.NullUUID `json:"file_upload_id"`
+	FileVersionID   uuid.NullUUID `json:"file_version_id"`
+	FileName        string        `json:"file_name"`
+	Size            int64         `json:"size"`
+	UploadedAt      time.Time     `json:"uploaded_at"`
+	PersonalFileID  sql.NullInt32 `json:"personal_file_id"`
+}
+
+type SendMeUploadSession struct {
+	UploadID  uuid.UUID `json:"upload_id"`
+	LinkID    uuid.UUID `json:"link_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Session struct {
 	ID                  uuid.UUID      `json:"id"`
 	UserID              uuid.UUID      `json:"user_id"`

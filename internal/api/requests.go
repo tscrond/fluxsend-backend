@@ -97,6 +97,11 @@ type WorkspaceShareCreateRequest struct {
 	VersionID string `json:"version_id,omitempty" format:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
 }
 
+type SendMeLinkCreateRequest struct {
+	DestinationFolder string `json:"destination_folder,omitempty" maxLength:"1024" example:"/Inbox"`
+	Duration          string `json:"duration,omitempty" example:"24h"`
+}
+
 type WorkspaceFileMoveRequest struct {
 	FileID      string `json:"file_id" binding:"required" format:"uuid" example:"0f8fad5b-d9cb-469f-a165-70867728950e"`
 	Destination string `json:"destination" binding:"required" example:"archive/report.pdf"`
