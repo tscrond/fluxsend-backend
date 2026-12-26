@@ -24,6 +24,7 @@ SELECT
   ws.failed_attempts,
   ws.is_version_pinned,
   wf.file_name,
+  COALESCE(fv.mime_type, wf.file_type, '')::TEXT AS file_type,
   fv.id AS version_id,
   fv.storage_key,
   fv.version_number,
@@ -54,6 +55,7 @@ type GetPublicWorkspaceShareTargetRow struct {
 	FailedAttempts  int32          `json:"failed_attempts"`
 	IsVersionPinned bool           `json:"is_version_pinned"`
 	FileName        string         `json:"file_name"`
+	FileType        string         `json:"file_type"`
 	VersionID       uuid.UUID      `json:"version_id"`
 	StorageKey      string         `json:"storage_key"`
 	VersionNumber   int32          `json:"version_number"`
@@ -74,6 +76,7 @@ func (q *Queries) GetPublicWorkspaceShareTarget(ctx context.Context, sharingToke
 		&i.FailedAttempts,
 		&i.IsVersionPinned,
 		&i.FileName,
+		&i.FileType,
 		&i.VersionID,
 		&i.StorageKey,
 		&i.VersionNumber,
@@ -95,6 +98,7 @@ SELECT
   ws.received_seen_at,
   ws.is_version_pinned,
   wf.file_name,
+  COALESCE(fv.mime_type, wf.file_type, '')::TEXT AS file_type,
   fv.id AS version_id,
   fv.storage_key,
   fv.version_number,
@@ -131,6 +135,7 @@ type GetTargetedWorkspaceShareTargetRow struct {
 	ReceivedSeenAt  sql.NullTime   `json:"received_seen_at"`
 	IsVersionPinned bool           `json:"is_version_pinned"`
 	FileName        string         `json:"file_name"`
+	FileType        string         `json:"file_type"`
 	VersionID       uuid.UUID      `json:"version_id"`
 	StorageKey      string         `json:"storage_key"`
 	VersionNumber   int32          `json:"version_number"`
@@ -152,6 +157,7 @@ func (q *Queries) GetTargetedWorkspaceShareTarget(ctx context.Context, arg GetTa
 		&i.ReceivedSeenAt,
 		&i.IsVersionPinned,
 		&i.FileName,
+		&i.FileType,
 		&i.VersionID,
 		&i.StorageKey,
 		&i.VersionNumber,

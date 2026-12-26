@@ -97,6 +97,7 @@ func TestWorkspaceShareService_CreateCurrentShare_UsesOwnerLockAndQuota(t *testi
 	assert.Equal(t, shareID, result.ID)
 	assert.Equal(t, "current", result.Target)
 	assert.Equal(t, "https://app.example.test/workspace-share/opaque-token", result.SharingLink)
+	assert.Equal(t, "https://app.example.test/embed/opaque-token", result.EmbedLink)
 	assert.Empty(t, result.RecipientEmail)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -381,6 +382,7 @@ func TestWorkspaceShareService_ListAndPublicInfo(t *testing.T) {
 	require.NotNil(t, shares[0].PinnedVersionNumber)
 	assert.Equal(t, int32(2), *shares[0].PinnedVersionNumber)
 	assert.True(t, shares[0].Received)
+	assert.Equal(t, "https://app.example.test/embed/token", shares[0].EmbedLink)
 
 	q.EXPECT().GetWorkspaceSharePermission(gomock.Any(), gomock.Any()).Return(false, nil)
 	_, err = svc.ListWorkspaceShares(context.Background(), workspaceID, actorID)
@@ -390,12 +392,13 @@ func TestWorkspaceShareService_ListAndPublicInfo(t *testing.T) {
 		Return(sqlc.GetWorkspaceShareExpirationAndRecipientRow{ExpiresAt: now.Add(time.Hour)}, nil)
 	q.EXPECT().GetPublicWorkspaceShareTarget(gomock.Any(), "token").
 		Return(sqlc.GetPublicWorkspaceShareTargetRow{
-			FileName: "report.pdf", ExpiresAt: now.Add(time.Hour), IsVersionPinned: true,
+			FileName: "report.pdf", FileType: "application/pdf", ExpiresAt: now.Add(time.Hour), IsVersionPinned: true,
 			VersionNumber: 3, PasswordHash: sql.NullString{String: "hash", Valid: true},
 		}, nil)
 	info, err := svc.GetPublicWorkspaceShareInfo(context.Background(), "token")
 	require.NoError(t, err)
 	assert.Equal(t, "pinned", info.Target)
+	assert.Equal(t, "application/pdf", info.FileType)
 	assert.Equal(t, int32(3), *info.PinnedVersionNumber)
 	assert.True(t, info.PasswordProtected)
 }

@@ -32,6 +32,7 @@ type ShareResult struct {
 	ExpiresAt           time.Time `json:"expires_at"`
 	SharingToken        string    `json:"sharing_token"`
 	SharingLink         string    `json:"sharing_link"`
+	EmbedLink           string    `json:"embed_link"`
 	PinnedVersionID     string    `json:"pinned_version_id,omitempty"`
 	PinnedVersionNumber int32     `json:"pinned_version_number,omitempty"`
 }
@@ -41,6 +42,7 @@ type QuickShareResult struct {
 	SharingToken        string    `json:"sharing_token"`
 	ExpiresAt           time.Time `json:"expires_at"`
 	SharingLink         string    `json:"sharing_link"`
+	EmbedLink           string    `json:"embed_link"`
 	PinnedVersionID     string    `json:"pinned_version_id,omitempty"`
 	PinnedVersionNumber int32     `json:"pinned_version_number,omitempty"`
 }
@@ -55,6 +57,8 @@ type SharedFileInfo struct {
 	SharedBy          string    `json:"shared_by"`
 	SharedFor         string    `json:"shared_for"`
 	SharingToken      string    `json:"sharing_token"`
+	SharingLink       string    `json:"sharing_link"`
+	EmbedLink         string    `json:"embed_link"`
 	ExpiresAt         time.Time `json:"expires_at"`
 	Size              int64     `json:"size"`
 	Seen              bool      `json:"seen,omitempty"`
@@ -64,6 +68,7 @@ type SharedFileInfo struct {
 // ShareInfo is the public metadata about a share link, returned before authentication.
 type ShareInfo struct {
 	FileName          string    `json:"file_name"`
+	FileType          string    `json:"file_type"`
 	ExpiresAt         time.Time `json:"expires_at"`
 	PasswordProtected bool      `json:"password_protected"`
 }
@@ -264,6 +269,7 @@ func (s *shareService) ShareWith(ctx context.Context, sharedByEmail string, owne
 			ExpiresAt:    share.ExpiresAt,
 			SharingToken: share.SharingToken,
 			SharingLink:  link,
+			EmbedLink:    s.embedLink(share.SharingToken),
 		}
 		if pinnedVersion != nil {
 			result.PinnedVersionID = pinnedVersion.ID.String()
@@ -429,6 +435,7 @@ func (s *shareService) QuickShare(ctx context.Context, sharedByEmail string, own
 		SharingToken: share.SharingToken,
 		ExpiresAt:    share.ExpiresAt,
 		SharingLink:  fmt.Sprintf("%s/share/%s", s.shareBaseURL(), share.SharingToken),
+		EmbedLink:    s.embedLink(share.SharingToken),
 	}
 	if pinnedVersion != nil {
 		result.PinnedVersionID = pinnedVersion.ID.String()
@@ -453,6 +460,8 @@ func (s *shareService) GetSharedForUser(ctx context.Context, email string) ([]Sh
 			SharedBy:          r.SharedBy.String,
 			SharedFor:         r.SharedFor.String,
 			SharingToken:      r.SharingToken,
+			SharingLink:       fmt.Sprintf("%s/share/%s", s.shareBaseURL(), r.SharingToken),
+			EmbedLink:         s.embedLink(r.SharingToken),
 			ExpiresAt:         r.ExpiresAt,
 			Size:              r.Size,
 			Seen:              r.ReceivedSeenAt.Valid,
@@ -478,6 +487,8 @@ func (s *shareService) GetSharedByUser(ctx context.Context, email string) ([]Sha
 			SharedBy:     r.SharedBy.String,
 			SharedFor:    r.SharedFor.String,
 			SharingToken: r.SharingToken,
+			SharingLink:  fmt.Sprintf("%s/share/%s", s.shareBaseURL(), r.SharingToken),
+			EmbedLink:    s.embedLink(r.SharingToken),
 			ExpiresAt:    r.ExpiresAt,
 			Size:         r.Size,
 		})
@@ -506,9 +517,13 @@ const maxPasswordBytes = 72
 
 func (s *shareService) shareBaseURL() string {
 	if s.frontendEndpoint != "" {
-		return s.frontendEndpoint
+		return strings.TrimRight(s.frontendEndpoint, "/")
 	}
-	return s.backendEndpoint
+	return strings.TrimRight(s.backendEndpoint, "/")
+}
+
+func (s *shareService) embedLink(token string) string {
+	return fmt.Sprintf("%s/embed/%s", s.shareBaseURL(), token)
 }
 
 func (s *shareService) GetPublicShareInfo(ctx context.Context, token string) (*ShareInfo, error) {
@@ -524,6 +539,7 @@ func (s *shareService) GetPublicShareInfo(ctx context.Context, token string) (*S
 	}
 	return &ShareInfo{
 		FileName:          row.FileName,
+		FileType:          row.FileType,
 		ExpiresAt:         row.ExpiresAt,
 		PasswordProtected: row.PasswordHash.String != "",
 	}, nil

@@ -221,6 +221,8 @@ func (s *CoreHandlers) registerSharingRoutes(r chi.Router, protected routeMiddle
 	r.Handle("/workspace-shares/resolve/{token}", applyRouteMiddleware(s.resolvePublicWorkspaceShare, nil))
 	r.Handle("/workspace-shares/targeted/info/{token}", applyRouteMiddleware(s.targetedWorkspaceShareInfo, protected))
 	r.Handle("/workspace-shares/targeted/resolve/{token}", applyRouteMiddleware(s.resolveTargetedWorkspaceShare, protected))
+	r.Method(http.MethodGet, "/embed/{token}", applyRouteMiddleware(s.publicEmbedPage, nil))
+	r.Method(http.MethodHead, "/embed/{token}", applyRouteMiddleware(s.publicEmbedPage, nil))
 	r.Method(http.MethodGet, "/send-me/info/{token}", applyRouteMiddleware(s.publicSendMeInfo, nil))
 	r.Method(http.MethodPost, "/send-me/{token}/uploads", applyRouteMiddleware(s.publicSendMeUploadInit, nil))
 	r.Handle("/send-me/{token}/uploads/{upload_id}/parts/{part_id}", applyRouteMiddleware(s.publicSendMeUploadPart, nil))

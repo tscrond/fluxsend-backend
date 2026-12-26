@@ -42,6 +42,7 @@ type WorkspaceShareResult struct {
 	RecipientEmail      string     `json:"recipient_email,omitempty"`
 	SharingToken        string     `json:"sharing_token"`
 	SharingLink         string     `json:"sharing_link"`
+	EmbedLink           string     `json:"embed_link"`
 	Target              string     `json:"target"`
 	PinnedVersionID     string     `json:"pinned_version_id,omitempty"`
 	PinnedVersionNumber *int32     `json:"pinned_version_number,omitempty" extensions:"x-nullable"`
@@ -54,6 +55,7 @@ type WorkspaceShareResult struct {
 
 type WorkspaceShareInfo struct {
 	FileName            string    `json:"file_name"`
+	FileType            string    `json:"file_type"`
 	ExpiresAt           time.Time `json:"expires_at"`
 	PasswordProtected   bool      `json:"password_protected"`
 	Target              string    `json:"target"`
@@ -111,6 +113,10 @@ func (s *workspaceShareService) shareBaseURL() string {
 
 func (s *workspaceShareService) shareLink(token string) string {
 	return fmt.Sprintf("%s/workspace-share/%s", s.shareBaseURL(), token)
+}
+
+func (s *workspaceShareService) embedLink(token string) string {
+	return fmt.Sprintf("%s/embed/%s", s.shareBaseURL(), token)
 }
 
 func workspaceShareTarget(pinned bool) string {
@@ -287,6 +293,7 @@ func (s *workspaceShareService) CreateWorkspaceShare(ctx context.Context, input 
 		RecipientEmail:    recipientEmail,
 		SharingToken:      share.SharingToken,
 		SharingLink:       s.shareLink(share.SharingToken),
+		EmbedLink:         s.embedLink(share.SharingToken),
 		Target:            workspaceShareTarget(share.IsVersionPinned),
 		ExpiresAt:         share.ExpiresAt,
 		PasswordProtected: hashedPassword != "",
@@ -338,6 +345,7 @@ func (s *workspaceShareService) ListWorkspaceShares(ctx context.Context, workspa
 			RecipientEmail:    row.RecipientEmail,
 			SharingToken:      row.SharingToken,
 			SharingLink:       s.shareLink(row.SharingToken),
+			EmbedLink:         s.embedLink(row.SharingToken),
 			Target:            workspaceShareTarget(row.IsVersionPinned),
 			ExpiresAt:         row.ExpiresAt,
 			PasswordProtected: row.PasswordProtected,
@@ -381,6 +389,8 @@ func (s *workspaceShareService) RevokeWorkspaceShare(ctx context.Context, worksp
 		WorkspaceID:  share.WorkspaceID,
 		FileID:       share.WorkspaceFileID,
 		SharingToken: share.SharingToken,
+		SharingLink:  s.shareLink(share.SharingToken),
+		EmbedLink:    s.embedLink(share.SharingToken),
 		Target:       workspaceShareTarget(share.IsVersionPinned),
 		ExpiresAt:    share.ExpiresAt,
 		RevokedAt:    &revokedAt,
@@ -409,9 +419,10 @@ func (s *workspaceShareService) recordShareOperation(ctx context.Context, actorI
 	}
 }
 
-func (s *workspaceShareService) workspaceShareInfo(fileName string, expiresAt time.Time, passwordProtected, pinned bool, versionNumber int32) *WorkspaceShareInfo {
+func (s *workspaceShareService) workspaceShareInfo(fileName, fileType string, expiresAt time.Time, passwordProtected, pinned bool, versionNumber int32) *WorkspaceShareInfo {
 	info := &WorkspaceShareInfo{
 		FileName:          fileName,
+		FileType:          fileType,
 		ExpiresAt:         expiresAt,
 		PasswordProtected: passwordProtected,
 		Target:            workspaceShareTarget(pinned),
@@ -441,7 +452,7 @@ func (s *workspaceShareService) GetPublicWorkspaceShareInfo(ctx context.Context,
 	if target.FailedAttempts >= maxShareFailedAttempts {
 		return nil, ErrShareBlocked
 	}
-	return s.workspaceShareInfo(target.FileName, target.ExpiresAt, target.PasswordHash.String != "", target.IsVersionPinned, target.VersionNumber), nil
+	return s.workspaceShareInfo(target.FileName, target.FileType, target.ExpiresAt, target.PasswordHash.String != "", target.IsVersionPinned, target.VersionNumber), nil
 }
 
 func (s *workspaceShareService) GetTargetedWorkspaceShareInfo(ctx context.Context, recipientID uuid.UUID, token string) (*WorkspaceShareInfo, error) {
@@ -465,7 +476,7 @@ func (s *workspaceShareService) GetTargetedWorkspaceShareInfo(ctx context.Contex
 	if target.FailedAttempts >= maxShareFailedAttempts {
 		return nil, ErrShareBlocked
 	}
-	return s.workspaceShareInfo(target.FileName, target.ExpiresAt, target.PasswordHash.String != "", target.IsVersionPinned, target.VersionNumber), nil
+	return s.workspaceShareInfo(target.FileName, target.FileType, target.ExpiresAt, target.PasswordHash.String != "", target.IsVersionPinned, target.VersionNumber), nil
 }
 
 func (s *workspaceShareService) resolveWorkspaceShare(ctx context.Context, recipientID *uuid.UUID, token, mode, password string) (*DownloadResult, error) {

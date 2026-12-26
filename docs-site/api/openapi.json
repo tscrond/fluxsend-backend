@@ -2237,6 +2237,9 @@
       },
       "service.QuickShareResult": {
         "properties": {
+          "embed_link": {
+            "type": "string"
+          },
           "expires_at": {
             "type": "string"
           },
@@ -2366,6 +2369,9 @@
           "file_name": {
             "type": "string"
           },
+          "file_type": {
+            "type": "string"
+          },
           "password_protected": {
             "type": "boolean"
           }
@@ -2375,6 +2381,9 @@
       "service.ShareResult": {
         "properties": {
           "checksum": {
+            "type": "string"
+          },
+          "embed_link": {
             "type": "string"
           },
           "expires_at": {
@@ -2406,6 +2415,9 @@
       },
       "service.SharedFileInfo": {
         "properties": {
+          "embed_link": {
+            "type": "string"
+          },
           "expires_at": {
             "type": "string"
           },
@@ -2434,6 +2446,9 @@
             "type": "string"
           },
           "shared_for": {
+            "type": "string"
+          },
+          "sharing_link": {
             "type": "string"
           },
           "sharing_token": {
@@ -2829,6 +2844,9 @@
           "file_name": {
             "type": "string"
           },
+          "file_type": {
+            "type": "string"
+          },
           "password_protected": {
             "type": "boolean"
           },
@@ -2851,6 +2869,9 @@
             "type": "string"
           },
           "created_by_email": {
+            "type": "string"
+          },
+          "embed_link": {
             "type": "string"
           },
           "expires_at": {
@@ -10570,6 +10591,68 @@
         "summary": "Revoke workspace share",
         "tags": [
           "Workspace Sharing"
+        ]
+      }
+    },
+    "/embed/{token}": {
+      "get": {
+        "description": "Renders an HTML page with social preview metadata and inline content for a public share token.",
+        "parameters": [
+          {
+            "description": "Share token",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "HTML embed page"
+          },
+          "403": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "HTML blocked page"
+          },
+          "404": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "HTML not found page"
+          },
+          "410": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "HTML expired page"
+          }
+        },
+        "summary": "View embedded shared file",
+        "tags": [
+          "Sharing"
         ]
       }
     }

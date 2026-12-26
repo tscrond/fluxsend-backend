@@ -5768,6 +5768,53 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/embed/{token}": {
+            "get": {
+                "description": "Renders an HTML page with social preview metadata and inline content for a public share token.",
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Sharing"
+                ],
+                "summary": "View embedded shared file",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "HTML embed page",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "HTML blocked page",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "HTML not found page",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "410": {
+                        "description": "HTML expired page",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -8008,6 +8055,9 @@ const docTemplate = `{
         "service.QuickShareResult": {
             "type": "object",
             "properties": {
+                "embed_link": {
+                    "type": "string"
+                },
                 "expires_at": {
                     "type": "string"
                 },
@@ -8137,6 +8187,9 @@ const docTemplate = `{
                 "file_name": {
                     "type": "string"
                 },
+                "file_type": {
+                    "type": "string"
+                },
                 "password_protected": {
                     "type": "boolean"
                 }
@@ -8146,6 +8199,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "checksum": {
+                    "type": "string"
+                },
+                "embed_link": {
                     "type": "string"
                 },
                 "expires_at": {
@@ -8177,6 +8233,9 @@ const docTemplate = `{
         "service.SharedFileInfo": {
             "type": "object",
             "properties": {
+                "embed_link": {
+                    "type": "string"
+                },
                 "expires_at": {
                     "type": "string"
                 },
@@ -8205,6 +8264,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "shared_for": {
+                    "type": "string"
+                },
+                "sharing_link": {
                     "type": "string"
                 },
                 "sharing_token": {
@@ -8600,6 +8662,9 @@ const docTemplate = `{
                 "file_name": {
                     "type": "string"
                 },
+                "file_type": {
+                    "type": "string"
+                },
                 "password_protected": {
                     "type": "boolean"
                 },
@@ -8622,6 +8687,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "created_by_email": {
+                    "type": "string"
+                },
+                "embed_link": {
                     "type": "string"
                 },
                 "expires_at": {

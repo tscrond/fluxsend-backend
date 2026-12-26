@@ -162,7 +162,12 @@ DO UPDATE SET expires_at = EXCLUDED.expires_at, password_hash = EXCLUDED.passwor
 RETURNING *;
 
 -- name: GetPublicShareMetadata :one
-SELECT f.file_name, s.expires_at, s.password_hash, s.failed_attempts
+SELECT
+    f.file_name,
+    s.expires_at,
+    s.password_hash,
+    s.failed_attempts,
+    COALESCE(fv.mime_type, f.file_type, '')::TEXT AS file_type
 FROM shares s
 JOIN files f ON s.file_id = f.id
 JOIN file_versions fv ON fv.personal_file_id = f.id

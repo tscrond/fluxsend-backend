@@ -358,7 +358,12 @@ func (q *Queries) GetFilesSharedWithUser(ctx context.Context, sharedFor sql.Null
 }
 
 const getPublicShareMetadata = `-- name: GetPublicShareMetadata :one
-SELECT f.file_name, s.expires_at, s.password_hash, s.failed_attempts
+SELECT
+    f.file_name,
+    s.expires_at,
+    s.password_hash,
+    s.failed_attempts,
+    COALESCE(fv.mime_type, f.file_type, '')::TEXT AS file_type
 FROM shares s
 JOIN files f ON s.file_id = f.id
 JOIN file_versions fv ON fv.personal_file_id = f.id
@@ -374,6 +379,7 @@ type GetPublicShareMetadataRow struct {
 	ExpiresAt      time.Time      `json:"expires_at"`
 	PasswordHash   sql.NullString `json:"password_hash"`
 	FailedAttempts int32          `json:"failed_attempts"`
+	FileType       string         `json:"file_type"`
 }
 
 func (q *Queries) GetPublicShareMetadata(ctx context.Context, sharingToken string) (GetPublicShareMetadataRow, error) {
@@ -384,6 +390,7 @@ func (q *Queries) GetPublicShareMetadata(ctx context.Context, sharingToken strin
 		&i.ExpiresAt,
 		&i.PasswordHash,
 		&i.FailedAttempts,
+		&i.FileType,
 	)
 	return i, err
 }

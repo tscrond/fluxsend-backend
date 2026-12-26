@@ -77,6 +77,7 @@ This page is generated from the current OpenAPI 3 document. Regenerate it with `
 | POST | /api/files/received/mark_seen | Mark received share as seen | Marks a received share as seen by token. |
 | GET | /api/files/received | List received shares | Returns all files shared with the current user. |
 | POST | /api/files/quick_share | Create quick share | Creates a public share token for a personal file. |
+| GET | /embed/{token} | View embedded shared file | Renders an HTML page with social preview metadata and inline content for a public share token. |
 | POST | /api/share/revoke/{token} | Revoke share | Revokes a previously created public share token. |
 | POST | /api/share/resolve/{token} | Resolve public share | Resolves a public share token and returns a signed download URL. |
 | GET | /api/share/info/{token} | Get public share info | Returns public metadata for a share token without requiring authentication. |

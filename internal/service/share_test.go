@@ -61,6 +61,7 @@ func TestShareService_GetSharedForUser_HappyPath(t *testing.T) {
 	assert.Equal(t, "doc.pdf", result[0].FileName)
 	assert.Equal(t, "alice@example.com", result[0].SharedBy)
 	assert.Equal(t, "tok123", result[0].SharingToken)
+	assert.Equal(t, "https://app.example.com/embed/tok123", result[0].EmbedLink)
 }
 
 func TestShareService_GetSharedForUser_EmptyList(t *testing.T) {
@@ -117,6 +118,7 @@ func TestShareService_GetSharedByUser_HappyPath(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result, 1)
 	assert.Equal(t, "report.docx", result[0].FileName)
+	assert.Equal(t, "https://app.example.com/embed/sharetok", result[0].EmbedLink)
 }
 
 // --- CountUnseen ----------------------------------------------------------
@@ -473,6 +475,7 @@ func TestShareService_QuickShare_HappyPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "generated-token", result.SharingToken)
 	assert.Contains(t, result.SharingLink, "generated-token")
+	assert.Equal(t, "https://app.example.com/embed/generated-token", result.EmbedLink)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -680,6 +683,7 @@ func TestShareService_ShareWith_NoEmail(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, "doc.pdf", results[0].File)
 	assert.Equal(t, "share-tok", results[0].SharingToken)
+	assert.Equal(t, "https://app.example.com/embed/share-tok", results[0].EmbedLink)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
